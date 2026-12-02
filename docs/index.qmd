@@ -3,7 +3,7 @@ title: "StudiScore"
 subtitle: "Wie studierendenfreundlich ist deine Region? – Technische Dokumentation"
 ---
 
-Web-App (Client-Server) für DS.PM3. Input: PLZ, Radius, 6 Prioritäten. Output: Score 0–100,
+Web-App (Client-Server) für DS.PM3. Input: PLZ, Radius, 7 Prioritäten (6 Kategorien + Nähe Hochschule). Output: Score 0–100,
 Karte mit allen passenden OSM-Orten, Aufschlüsselung des Scores.
 
 ## Features

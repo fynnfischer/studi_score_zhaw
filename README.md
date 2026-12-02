@@ -25,7 +25,7 @@ uv sync
 # Daten importieren (einmalig, wenige Sekunden)
 #   data/osm-output.zip = Kurs-Datensatz (Moodle SW 1) nach data/ kopieren
 uv run python app/import_osm.py            # -> osm.amenities
-uv run python app/import_plz.py            # -> osm.plz, osm.meta (lädt swisstopo-CSV)
+uv run python app/import_plz.py            # -> osm.plz, osm.meta (lädt swisstopo-CSV, nächste Hochschule je PLZ)
 
 # Server starten
 uv run python app/server.py                # http://127.0.0.1:5000/  (anderer Port: PORT=5001 ...)
@@ -39,7 +39,7 @@ Selbsttest Score-Logik: `uv run python app/scoring.py` · Hochschul-Zuordnung: `
 app/
   server.py        Flask-App, Routen (/api/...)
   db.py            MongoClient, Collections
-  categories.py    6 Kategorien, amenities, Fragen, Gewichte
+  categories.py    6 Kategorien + Attribut "Nähe Hochschule", amenities, Fragen, Gewichte
   scoring.py       Score-Berechnung (reine Funktionen)
   hochschulen.py   Nächste Hochschule: OSM-Eintrag -> Hochschule (deutscher Name)
   import_osm.py    Importer OSM -> MongoDB

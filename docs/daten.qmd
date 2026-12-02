@@ -47,12 +47,15 @@ flowchart TD
   O[swisstopo CSV] -->|1 Zeile pro PLZ<br/>max. Adressanteil| P1[3'190 PLZ]
   A -->|Median POIs mit postcode = PLZ| P1
   P1 -->|Zentrum| P2[$geoNear ≤ 5 km<br/>Gruppierung 500-m-Ringe]
-  P2 --> P[(plz<br/>counts je Radius)]
-  P -->|P99 je Radius × Kategorie| M[(meta.refs)]
+  P2 --> P[(plz<br/>counts je Radius<br/>+ nächste Hochschule)]
+  A -->|university/college/library<br/>hochschulen.site| H[260 Hochschul-Standorte]
+  H -->|nächster Standort je Zentrum| P
+  P -->|P99 je Radius × Kategorie<br/>P90 Distanz Hochschule| M[(meta.refs)]
 ```
 
 Abbildung 3: `import_osm.py` filtert die Kurs-Nodes und schreibt sie als GeoJSON. `import_plz.py`
-bestimmt pro PLZ ein Zentrum, zählt die POIs für alle 10 Radien und leitet daraus die Referenzwerte ab.
+bestimmt pro PLZ ein Zentrum, zählt die POIs für alle 10 Radien, sucht die nächste Hochschule und leitet
+daraus die Referenzwerte ab.
 
 ### Zentrum einer PLZ
 
@@ -83,9 +86,13 @@ Resultat: 662 PLZ mit OSM-Zentrum, 2'528 mit swisstopo-Punkt.
   "category": "kultur",
   "location": {"type": "Point", "coordinates": [8.7261242, 47.4987786]},
   "street": "Neumarkt", "housenumber": "13", "postcode": "8400", "city": "Winterthur",
-  "opening_hours": "...", "website": "...", "wheelchair": "limited"
+  "opening_hours": "...", "website": "...", "wheelchair": "limited",
+  "operator": "...", "contact:website": "...", "name:de": "..."
 }
 ```
+
+`operator`, `contact:website` und `name:de` werden nur für die Hochschul-Zuordnung gebraucht
+(siehe [Nächste Hochschule](#nächste-hochschule)).
 
 | Index | Zweck |
 |---|---|
@@ -104,7 +111,9 @@ GeoJSON-Reihenfolge ist **`[lon, lat]`** (nicht lat/lon wie bei Leaflet).
   "counts": [
     {"lernen": 10, "essen": 133, "nachtleben": 38, "kultur": 14, "mobilitaet": 4, "alltag": 78},
     "... 10 Einträge, Index i ↔ Radius 0.5·(i+1) km"
-  ]
+  ],
+  "hochschule": {"name": "ZHAW", "standort": "ZHAW", "amenity": "college",
+                 "lat": 47.4978, "lon": 8.7264, "dist": 172, "street": null, "city": null, "website": null}
 }
 ```
 
@@ -112,12 +121,15 @@ GeoJSON-Reihenfolge ist **`[lon, lat]`** (nicht lat/lon wie bei Leaflet).
 
 ```json
 {"_id": "refs", "percentile": 99, "radii": [0.5, 1.0, "...", 5.0],
- "refs": [{"lernen": 3.0, "essen": 70.3, "nachtleben": 16.0, "...": "..."}, "... 10 Einträge"]}
+ "refs": [{"lernen": 3.0, "essen": 70.3, "nachtleben": 16.0, "...": "..."}, "... 10 Einträge"],
+ "hochschule_percentile": 90, "hochschule_ref_km": 30.07}
 ```
 
 ## Nächste Hochschule
 
-Das Dashboard zeigt die nächste Hochschule (ganze Schweiz, Luftlinie ab PLZ-Zentrum). Sie fliesst **nicht** in den Score ein.
+Für jede PLZ wird beim Import die nächste Hochschule bestimmt (ganze Schweiz, Luftlinie ab PLZ-Zentrum,
+`osm.plz.hochschule`). Sie erscheint im Dashboard als Kachel + Marker und fliesst als 7. Attribut
+**„Nähe Hochschule“** in den Score ein (Formel: [Score](score.qmd)).
 Die Rohdaten eignen sich dafür nur mit einer Zuordnung (`app/hochschulen.py`):
 
 - Viele `university`-Nodes sind Institute oder Gebäude („Geographisches Institut“, „Settore B“), nicht die Hochschule selbst.
@@ -128,7 +140,14 @@ Kandidaten sind daher `university`, `college` und `library`. Die Hochschule wird
 (z. B. `*.unibe.ch` → „Universität Bern“) bestimmt, sonst über Muster in Name und Betreiber (`operator`).
 Angezeigt wird immer der **deutsche Name** der Hochschule; der OSM-Name des Gebäudes erscheint nur als „Standort“ im Karten-Popup.
 Einträge ohne erkennbare Hochschule (Berufsschulen, Gemeindebibliotheken, „Tai Chi Genève“ …) werden ignoriert.
-Selbsttest: `uv run python app/hochschulen.py`.
+Ausserdem ausgeschlossen (vor der Domain-Prüfung), weil kein Studienort: die Bibliothek des Tibet-Instituts Rikon
+(Betreiber laut OSM: UZH) und die regionalen Didaktischen Zentren / Medienstellen der PHSG (Website `phsg.ch`).
+Gefunden mit einer Ausreisser-Suche: Standorte weit weg vom Median ihrer Hochschule.
+Resultat: 260 Hochschul-Standorte. Selbsttest: `uv run python app/hochschulen.py`.
+
+Die Distanz ist Luftlinie zum nächsten **Gebäude** (Institut, Bibliothek) einer Hochschule. In Ecublens liegt z. B.
+die UNIL nur 52 m näher als die EPFL und „gewinnt“. Gebäude ohne Website und Betreiber (z. B. „Sciences II“ in Genf)
+werden nicht erkannt.
 
 ## Datenqualität / Limitierungen
 

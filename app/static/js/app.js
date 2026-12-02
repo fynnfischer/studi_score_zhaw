@@ -12,10 +12,12 @@ const AMENITY_LABELS = {
 };
 const LEVELS = ["nicht wichtig", "mittel", "wichtig"];
 
-let categories = [];      // aus /api/categories
+let categories = [];      // aus /api/categories: 6 POI-Kategorien (Karte, Legende)
+let attributes = [];      // alle 7 Score-Attribute = Kategorien + Nähe Hochschule (Fragen, Chips, Radar)
 let catByKey = {};
 let map, radarChart;
-let centerMarker = null, radiusCircle = null, uniMarker = null;
+let centerMarker = null, radiusCircle = null, uniMarker = null, uniLine = null;
+const UNI_COLOR = "#8a6a43";   // Farbe des Attributs "Nähe Hochschule" (categories.py)
 let layers = {};          // Kategorie -> L.layerGroup
 let hidden = {};          // Kategorie -> true, wenn auf der Karte ausgeblendet
 let lastResult = null;
@@ -56,7 +58,7 @@ function levelBars(level) {
 
 function buildQuestions() {
   const box = $("#questions").empty();
-  categories.forEach(function (c) {
+  attributes.forEach(function (c) {
     let seg = '<div class="segmented">';
     LEVELS.forEach(function (label, i) {
       const id = "w_" + c.key + "_" + i;
@@ -77,7 +79,7 @@ function buildQuestions() {
 function buildPrioChips() {
   const box = $("#prio-chips").empty();
   box.append('<span class="muted small prio-label">Prioritäten</span>');
-  categories.forEach(function (c) {
+  attributes.forEach(function (c) {
     box.append('<span class="prio-chip" data-key="' + c.key + '"><i class="dot" style="background:' + c.color +
       '"></i>' + esc(c.label) + ' <span class="lvl"></span></span>');
   });
@@ -90,7 +92,7 @@ function currentLevel(key) {
 
 // Kompakte Steuerung an die Hauptfelder (Schritt 2) angleichen
 function updateCompact() {
-  categories.forEach(function (c) {
+  attributes.forEach(function (c) {
     const level = currentLevel(c.key);
     const chip = $('.prio-chip[data-key="' + c.key + '"]');
     chip.removeClass("level-0 level-1 level-2").addClass("level-" + level)
@@ -114,11 +116,15 @@ function buildLegend() {
     const chip = $('<span class="chip" data-key="' + c.key + '"><i style="background:' + c.color + '"></i>' + esc(c.label) + "</span>");
     box.append(chip);
   });
-  box.on("click", ".chip", function () {
+  // eigener Chip für die nächste Hochschule: kein Filter, sondern zoomt auf Zentrum + Hochschule
+  box.append('<span class="chip uni-chip hidden" id="uni-chip" title="Auf Karte zeigen">🎓 ' +
+    '<span id="uni-chip-text">Nächste Hochschule</span></span>');
+  box.on("click", ".chip[data-key]", function () {
     const key = $(this).data("key");
     hidden[key] = !hidden[key];
     updateLayerVisibility();
   });
+  box.on("click", "#uni-chip", showUniOnMap);
 }
 
 function initMap() {
@@ -143,18 +149,18 @@ function initChart() {
   radarChart = new Chart(ctx, {
     type: "radar",
     data: {
-      labels: categories.map(function (c) { return c.label; }),
+      labels: attributes.map(function (c) { return c.label; }),
       datasets: [{
         label: "Teilscore",
-        data: categories.map(function () { return 0; }),
+        data: attributes.map(function () { return 0; }),
         backgroundColor: "rgba(47, 158, 68, 0.18)",
         borderColor: "rgba(47, 158, 68, 1)",
-        pointBackgroundColor: categories.map(function (c) { return c.color; }),
+        pointBackgroundColor: attributes.map(function (c) { return c.color; }),
         pointRadius: 5,
         borderWidth: 2
       }, {
         label: "Deine Priorität",
-        data: categories.map(function () { return 50; }),
+        data: attributes.map(function () { return 50; }),
         backgroundColor: "rgba(22, 23, 29, 0.03)",
         borderColor: "rgba(22, 23, 29, 0.55)",
         borderDash: [5, 5],
@@ -326,10 +332,12 @@ function renderScore(data) {
   rows.append('<div class="rows-head"><span class="h-icon"></span><span class="h-name">Kategorie</span>' +
     '<span class="h-prio">Prio</span><span class="h-score">Score</span><span class="h-contrib">Punkte</span></div>');
   data.categories.forEach(function (c) {
+    // POI-Kategorie: Anzahl im Umkreis; Nähe Hochschule: Distanz zur nächsten Hochschule
+    const detail = c.kind === "distanz" ? formatDist(Math.round(c.dist_km * 1000)) + " entfernt" : c.count + " Orte";
     rows.append(
       '<div class="row">' +
       '<div class="row-icon" style="background:' + c.color + '">' + esc(c.label.charAt(0)) + "</div>" +
-      '<div class="row-name"><strong>' + esc(c.label) + "</strong><span>" + c.count + " Orte</span></div>" +
+      '<div class="row-name"><strong>' + esc(c.label) + "</strong><span>" + detail + "</span></div>" +
       '<div class="row-level">' + levelBars(c.level) + c.level_label + "</div>" +
       '<div class="row-weight">× ' + c.weight + "</div>" +
       ring(c.subscore, c.color) +
@@ -383,11 +391,23 @@ function loadPois(data) {
       (loc.center_source === "osm" ? "Median der OSM-Orte" : "swisstopo") + ")").addTo(map);
     map.fitBounds(radiusCircle.getBounds(), { padding: [10, 10] });
 
-    // Nächste Hochschule: eigener Marker, unabhängig von Radius und Kategorie-Filter
+    // Nächste Hochschule: eigener Marker + Luftlinie, unabhängig von Radius und Kategorie-Filter
     if (uniMarker) map.removeLayer(uniMarker);
-    uniMarker = null;
+    if (uniLine) map.removeLayer(uniLine);
+    uniMarker = uniLine = null;
+    $("#uni-chip").addClass("hidden");
     const uni = data.nearest_hochschule;
     if (uni) {
+      // gestrichelte Luftlinie Zentrum -> Hochschule: zeigt die Richtung auch, wenn sie ausserhalb liegt
+      uniLine = L.polyline([[loc.lat, loc.lon], [uni.lat, uni.lon]], {
+        color: UNI_COLOR, weight: 2.5, opacity: 0.9, dashArray: "6 6"
+      })
+        .bindTooltip("Luftlinie zur nächsten Hochschule: " + formatDist(uni.dist), { sticky: true, className: "poi-tooltip" })
+        .on("click", showUniOnMap)
+        .addTo(map);
+      $("#uni-chip-text").text("Nächste Hochschule · " + formatDist(uni.dist));
+      $("#uni-chip").removeClass("hidden");
+
       let popup = "<strong>" + esc(uni.name) + "</strong><br>Nächste Hochschule · " +
         formatDist(uni.dist) + " Luftlinie vom Zentrum";
       if (uni.standort && uni.standort !== uni.name) {
@@ -403,6 +423,11 @@ function loadPois(data) {
           formatDist(uni.dist) + "</span>", { direction: "top", offset: [0, -14], className: "poi-tooltip" })
         .bindPopup(popup)
         .addTo(map);
+
+      // Startansicht: Hochschule mit ins Bild nehmen, wenn sie nicht allzu weit ausserhalb des Radius liegt
+      if (uni.dist <= Math.max(3 * data.radius * 1000, 5000)) {
+        map.fitBounds(radiusCircle.getBounds().extend(uniMarker.getLatLng()), { padding: [30, 30] });
+      }
     }
 
     updateLayerVisibility();
@@ -413,9 +438,10 @@ function loadPois(data) {
 function showUniOnMap() {
   if (!uniMarker || !centerMarker) return;
   scrollToEl("#map-card");
+  // Popup erst nach dem Zoomen öffnen: dann schiebt Leaflet (autoPan) die Karte, bis es ganz sichtbar ist
+  map.once("moveend", function () { uniMarker.openPopup(); });
   map.fitBounds(L.latLngBounds([centerMarker.getLatLng(), uniMarker.getLatLng()]).extend(radiusCircle.getBounds()),
-    { padding: [40, 40], maxZoom: 16 });
-  uniMarker.openPopup();
+    { paddingTopLeft: [60, 160], paddingBottomRight: [60, 40], maxZoom: 16 });
 }
 
 function updateLayerVisibility() {
@@ -448,6 +474,7 @@ function renderNearest() {
 $(document).ready(function () {
   $.getJSON("/api/categories", function (json) {
     categories = json.categories;
+    attributes = json.attributes;
     categories.forEach(function (c) { catByKey[c.key] = c; });
     buildQuestions();
     buildPrioChips();

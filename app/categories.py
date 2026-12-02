@@ -1,4 +1,4 @@
-"""Die 6 StudiScore-Kategorien: OSM amenity-Werte, Farbe und Frage fürs Frontend.
+"""Die 6 StudiScore-Kategorien (OSM amenity-Werte, Farbe, Frage) + das Attribut "Nähe Hochschule".
 
 Auswahl der amenities basiert auf der EDA (docs/eda.ipynb).
 """
@@ -50,6 +50,19 @@ CATEGORIES = [
 
 CATEGORY_KEYS = [c["key"] for c in CATEGORIES]
 AMENITY_TO_CATEGORY = {a: c["key"] for c in CATEGORIES for a in c["amenities"]}
+
+# 7. Score-Attribut, keine POI-Kategorie: Distanz zur nächsten Hochschule (Zuordnung: hochschulen.py).
+# Zählt nicht POIs im Radius, sondern misst die Luftlinie zur nächsten Hochschule in der ganzen Schweiz.
+HOCHSCHULE = {
+    "key": "hochschule",
+    "label": "Nähe Hochschule",
+    "color": "#8a6a43",
+    "question": "Wie wichtig ist dir eine Hochschule in der Nähe?",
+}
+
+# Alles, was in den Score einfliesst (Fragen, Gewichte, Radar, Aufschlüsselung) – Reihenfolge = Anzeige
+SCORE_ATTRIBUTES = CATEGORIES + [HOCHSCHULE]
+SCORE_KEYS = [a["key"] for a in SCORE_ATTRIBUTES]
 
 # Antwort auf eine Frage -> Gewicht im Score (0 = nicht wichtig, 1 = mittel, 2 = wichtig)
 LEVEL_WEIGHTS = {0: 0.5, 1: 1.0, 2: 2.0}

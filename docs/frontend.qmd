@@ -20,7 +20,7 @@ Geführter Ablauf in 3 Schritten, jeder Schritt wird eingeblendet + per `animate
 | Schritt | Sektion | Inhalt | Weiter mit |
 |---|---|---|---|
 | 1 PLZ | `#landing` | grosse PLZ-Eingabe mittig (100 vh), Beispiel-PLZ | Submit → `GET /api/plz/<plz>` (prüft PLZ) |
-| 2 Prioritäten | `#prefs` | gleicher Stil: „Was ist dir wichtig?“, Umkreis-Slider, 6 Segmented Controls | „Resultat anzeigen“ → `POST /api/score` |
+| 2 Prioritäten | `#prefs` | gleicher Stil: „Was ist dir wichtig?“, Umkreis-Slider, 7 Segmented Controls (6 Kategorien + Nähe Hochschule) | „Resultat anzeigen“ → `POST /api/score` |
 | 3 Resultat | `#dashboard` | kompakte Leiste (PLZ, Radius, Prioritäts-Chips), Score, KPIs, Karte, Charts | Änderungen → Neuberechnung ohne Scroll |
 
 Fehler (z. B. PLZ unbekannt) bleiben auf der Startseite (`#landing-status`), Schritt 2/3 bleiben versteckt.
@@ -55,7 +55,7 @@ Viel Weissraum: Sektionen 56–72 px Padding, Karte/Charts mit 72 px Abstand sta
 | KPIs | `#kpi-total`, `#kpi-best`, `#kpi-worst`, `#kpi-uni` | Anzahl Orte, beste/schwächste Kategorie, nächste Hochschule (Distanz + Name, „auf Karte zeigen“ zoomt auf Zentrum + 🎓-Marker) |
 | Karte | `#map`, `#legend` | Leaflet + Filter-Chips |
 | Radar | `#radar` | Chart.js |
-| Aufschlüsselung | `#breakdown-rows` | Kopfzeile Kategorie/Prio/Score/Punkte, Zeile je Kategorie + Total |
+| Aufschlüsselung | `#breakdown-rows` | Kopfzeile Kategorie/Prio/Score/Punkte, Zeile je Attribut (Kategorien: „N Orte“, Nähe Hochschule: „x km entfernt“) + Total |
 | Nähe | `#nearest` | 9 nächste benannte Orte (sichtbare Kategorien) |
 
 CSS: nur Flexbox, CSS-Variablen für Farben, 2 Breakpoints (1250 px: Spalten untereinander,
@@ -83,7 +83,7 @@ flowchart TD
 
 | Funktion | Aufgabe |
 |---|---|
-| `buildQuestions()` | pro Kategorie 3 Radio-Buttons `name="w_<key>"`, Default „mittel“ |
+| `buildQuestions()` | pro Score-Attribut (`attributes` aus `/api/categories`, 7 Stück) 3 Radio-Buttons `name="w_<key>"`, Default „mittel“ |
 | `resolvePlz(text, cb)` | `8400` / `8400 Winterthur` direkt, sonst erster Treffer aus `/api/search` |
 | `calculate()` | `$.post(...).done(...).fail(...)`, Fehlermeldung aus `responseJSON.error` |
 | `renderScore(data)` | DOM-Updates mit jQuery, `radarChart.update()` |
@@ -108,7 +108,7 @@ Nach der ersten Berechnung lösen Änderungen an Slider/Fragen automatisch neu a
 
 | Dataset | Daten | Stil |
 |---|---|---|
-| Teilscore | `categories[].subscore` (0–100) | grün gefüllt, Punkte in Kategoriefarbe |
+| Teilscore | `categories[].subscore` (0–100), 7 Achsen inkl. Nähe Hochschule | grün gefüllt, Punkte in Kategoriefarbe |
 | Deine Priorität | `weight × 50` → 25 / 50 / 100 | gestrichelt |
 
 Achse `r`: `min 0, max 100`. Interpretation: Teilscore-Fläche ausserhalb der Prioritäts-Linie = Ort
