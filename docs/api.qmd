@@ -88,7 +88,10 @@ curl -X POST http://127.0.0.1:5000/api/score \
      "count": 12, "density": 1.7, "ref": 19.22, "subscore": 85.3,
      "level": 2, "level_label": "wichtig", "weight": 2.0, "contribution": 24.4},
     "... 6 Einträge"
-  ]
+  ],
+  "nearest_hochschule": {"name": "ZHAW", "standort": "ZHAW", "amenity": "college",
+                         "lat": 47.4978, "lon": 8.7264, "dist": 172,
+                         "street": null, "city": null, "website": null}
 }
 ```
 
@@ -101,6 +104,7 @@ curl -X POST http://127.0.0.1:5000/api/score \
 | `categories[].ref` | Referenz P99 für diesen Radius |
 | `categories[].subscore` | Teilscore $s_k$ |
 | `categories[].contribution` | Punkte am Gesamtscore $b_k$ |
+| `nearest_hochschule` | nächste Hochschule in der ganzen CH (unabhängig vom Radius); `name` = Hochschule auf Deutsch (z. B. „Universität Bern“, „ETH Lausanne (EPFL)“), `standort` = OSM-Name des Gebäudes/Instituts/der Bibliothek, `dist` = Luftlinie in m ab PLZ-Zentrum; `null`, falls keine. Fliesst **nicht** in den Score ein |
 
 ## GET /api/pois
 
@@ -130,4 +134,9 @@ curl -X POST http://127.0.0.1:5000/api/score \
 
 # Anzahl pro Kategorie
 [{"$match": geo_filter}, {"$group": {"_id": "$category", "n": {"$sum": 1}}}]
+
+# Nächste Hochschule: Kandidaten nach Distanz, erster mit erkennbarer Hochschule gewinnt
+# (hochschulen.institution(): Website-Domain, sonst Name/Betreiber -> deutscher Name)
+[{"$geoNear": {"near": {"type": "Point", "coordinates": [lon, lat]}, "distanceField": "dist",
+               "spherical": True, "query": {"amenity": {"$in": ["university", "college", "library"]}}}}]
 ```

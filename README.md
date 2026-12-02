@@ -31,7 +31,7 @@ uv run python app/import_plz.py            # -> osm.plz, osm.meta (lädt swissto
 uv run python app/server.py                # http://127.0.0.1:5000/  (anderer Port: PORT=5001 ...)
 ```
 
-Selbsttest Score-Logik: `uv run python app/scoring.py`
+Selbsttest Score-Logik: `uv run python app/scoring.py` · Hochschul-Zuordnung: `uv run python app/hochschulen.py`
 
 ## Struktur
 
@@ -41,6 +41,7 @@ app/
   db.py            MongoClient, Collections
   categories.py    6 Kategorien, amenities, Fragen, Gewichte
   scoring.py       Score-Berechnung (reine Funktionen)
+  hochschulen.py   Nächste Hochschule: OSM-Eintrag -> Hochschule (deutscher Name)
   import_osm.py    Importer OSM -> MongoDB
   import_plz.py    Importer PLZ-Zentren + Referenzwerte -> MongoDB
   static/          Frontend (index.html, css/, js/)

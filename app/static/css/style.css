@@ -338,6 +338,14 @@ svg { width: 22px; height: 22px; fill: currentColor; }
 .leaflet-popup-content-wrapper { border-radius: 14px; box-shadow: 0 8px 24px rgba(22, 23, 29, .18); }
 
 /* Leaflet-Marker für das Zentrum */
+.badge.uni { background: #eceef2; font-size: 14px; }
+#kpi-uni-note a { color: inherit; }
+.uni-marker {
+  width: 28px; height: 28px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: #fff; border: 2px solid var(--ink); font-size: 15px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
 .center-marker {
   width: 18px; height: 18px; border-radius: 50%;
   background: var(--ink); border: 3px solid #fff;
