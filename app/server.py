@@ -12,8 +12,7 @@ from flask import Flask, request
 from pymongo.errors import PyMongoError
 
 import scoring
-import hochschulen
-from categories import CATEGORIES, CATEGORY_KEYS
+from categories import CATEGORIES, CATEGORY_KEYS, SCORE_ATTRIBUTES, SCORE_KEYS
 from db import amenities, meta, plz
 
 app = Flask(__name__)
@@ -62,37 +61,6 @@ def count_by_category(lat, lon, radius_km):
     return counts
 
 
-def nearest_hochschule(lat, lon):
-    """Nächste Hochschule in der ganzen Schweiz (unabhängig vom Radius), Distanz in m Luftlinie.
-
-    Kandidaten (university, college, library) nach Distanz sortiert; der erste, der einer Hochschule
-    zugeordnet werden kann, gewinnt (Zuordnung + deutsche Namen: hochschulen.py).
-    """
-    pipeline = [
-        {"$geoNear": {"near": {"type": "Point", "coordinates": [lon, lat]},  # nutzt den 2dsphere-Index
-                      "distanceField": "dist", "spherical": True,
-                      "query": {"amenity": {"$in": hochschulen.CANDIDATE_AMENITIES}}}},
-    ]
-    for d in amenities.aggregate(pipeline):
-        name = hochschulen.institution(d)
-        if name:
-            break
-    else:
-        return None
-    p_lon, p_lat = d["location"]["coordinates"]
-    return {
-        "name": name,                                  # Hochschule, deutsch, z. B. "Universität Bern"
-        "standort": d.get("name:de") or d.get("name"),  # OSM-Name des Gebäudes/Instituts/der Bibliothek
-        "amenity": d["amenity"],
-        "lat": p_lat,
-        "lon": p_lon,
-        "dist": round(d["dist"]),
-        "street": " ".join(x for x in [d.get("street"), d.get("housenumber")] if x) or None,
-        "city": d.get("city"),
-        "website": d.get("website"),
-    }
-
-
 _ref_cache = {}
 
 
@@ -102,9 +70,14 @@ def reference_data():
         doc = meta.find_one({"_id": "refs"})
         if doc is None:
             return None
+        if "hochschule_ref_km" not in doc:
+            return None                               # Import vor "Nähe Hochschule" -> neu importieren
         _ref_cache["refs"] = doc["refs"]              # Liste parallel zu RADII
         _ref_cache["percentile"] = doc["percentile"]
-        _ref_cache["plz_counts"] = [d["counts"] for d in plz.find({}, {"counts": 1})]
+        _ref_cache["hochschule_ref_km"] = doc["hochschule_ref_km"]
+        # pro PLZ: Anzahl je Radius + Distanz zur nächsten Hochschule (km) -> Rang-Vergleich
+        _ref_cache["plz_data"] = [(d["counts"], d["hochschule"]["dist"] / 1000)
+                                  for d in plz.find({}, {"counts": 1, "hochschule.dist": 1})]
     return _ref_cache
 
 
@@ -123,7 +96,9 @@ def index():
 
 @app.route("/api/categories")
 def get_categories():
-    return {"categories": CATEGORIES, "radius": {"min": RADIUS_MIN, "max": RADIUS_MAX, "default": 1.5}}
+    # categories: 6 POI-Kategorien (Karte, Legende); attributes: alle 7 Score-Attribute (Fragen, Radar)
+    return {"categories": CATEGORIES, "attributes": SCORE_ATTRIBUTES,
+            "radius": {"min": RADIUS_MIN, "max": RADIUS_MAX, "default": 1.5}}
 
 
 @app.route("/api/plz/<code>")
@@ -152,7 +127,7 @@ def search_plz():
 
 @app.route("/api/score", methods=["POST"])
 def post_score():
-    """Score für PLZ + Radius + Antworten. Form-Felder: plz, radius, w_<kategorie> (0/1/2)."""
+    """Score für PLZ + Radius + Antworten. Form-Felder: plz, radius, w_<attribut> (0/1/2)."""
     code = (request.form.get("plz") or "").strip()
     app.logger.info("score: plz=%s radius=%s", code, request.form.get("radius"))
     if not PLZ_RE.match(code):
@@ -162,7 +137,7 @@ def post_score():
         return error("Ungültiger Radius", 400)
 
     levels = {}
-    for k in CATEGORY_KEYS:
+    for k in SCORE_KEYS:
         try:
             levels[k] = min(max(int(request.form.get("w_" + k, 1)), 0), 2)
         except ValueError:
@@ -173,18 +148,19 @@ def post_score():
         return error(f"PLZ {code} nicht gefunden", 404)
 
     ref = reference_data()
-    if ref is None:
+    if ref is None or doc.get("hochschule") is None:
         return error("Referenzwerte fehlen -> app/import_plz.py ausführen", 503)
     i = scoring.radius_index(radius)
     refs = ref["refs"][i]
+    hs_ref = ref["hochschule_ref_km"]
     counts = count_by_category(doc["lat"], doc["lon"], radius)
-    result = scoring.compute(counts, radius, refs, levels)
+    result = scoring.compute(counts, radius, refs, levels, doc["hochschule"]["dist"] / 1000, hs_ref)
 
     # Vergleich: gleiche Gewichte + gleicher Radius auf alle CH-PLZ anwenden -> Perzentil
     weights = scoring.weights_from_levels(levels)
     distribution = []
-    for c in ref["plz_counts"]:
-        subs = {k: scoring.subscore(c[i][k], refs[k]) for k in CATEGORY_KEYS}
+    for c, hs_km in ref["plz_data"]:
+        subs = scoring.subscores(c[i], refs, hs_km, hs_ref)
         distribution.append(round(scoring.total_score(subs, weights)))
 
     result.update(
@@ -195,7 +171,8 @@ def post_score():
         percentile=scoring.percentile(result["score"], distribution),
         ref_percentile=ref["percentile"],
         n_plz=len(distribution),
-        nearest_hochschule=nearest_hochschule(doc["lat"], doc["lon"]),
+        hochschule_ref_percentile=scoring.REF_DIST_PERCENTILE,
+        nearest_hochschule=doc["hochschule"],  # beim PLZ-Import berechnet (hochschulen.py)
     )
     return result
 

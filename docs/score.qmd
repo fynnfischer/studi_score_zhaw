@@ -6,15 +6,24 @@ Implementiert in `app/scoring.py` (reine Funktionen, Selbsttest: `uv run python 
 
 ## Formel
 
-Für Ort $p$, Radius $r$ und Kategorie $k$:
+Der Score setzt sich aus **7 Attributen** zusammen:
+
+- 6 **POI-Kategorien** $k$ (Lernen, Essen & Kaffee, Nachtleben, Kultur & Freizeit, Mobilität, Alltag & Gesundheit):
+  Anzahl Orte im Radius $r$.
+- **Nähe Hochschule** $H$: Luftlinie $d$ vom PLZ-Zentrum zur nächsten Hochschule in der ganzen Schweiz
+  (unabhängig vom Radius, Zuordnung siehe [Daten](daten.qmd#nächste-hochschule)).
+
+Für Ort $p$ und Radius $r$:
 
 | Schritt | Formel | Bedeutung |
 |---|---|---|
 | 1 Anzahl | $n_k$ = #POIs der Kategorie $k$ mit Distanz $\le r$ | MongoDB `$geoWithin` + `$group` |
 | 2 Referenz | $\mathrm{ref}_k(r)$ = P99 von $n_k$ über alle 3'190 CH-PLZ beim **gleichen** $r$ | beim Import vorberechnet |
-| 3 Teilscore | $s_k = 100 \cdot \min\left(1,\ \dfrac{\ln(1+n_k)}{\ln(1+\mathrm{ref}_k)}\right)$ | 0–100 |
-| 4 Gewicht | $w_k \in \{0.5,\ 1,\ 2\}$ | Antwort nicht wichtig / mittel / wichtig |
-| 5 Score | $S = \dfrac{\sum_k w_k\, s_k}{\sum_k w_k}$ | gewichteter Mittelwert, gerundet |
+| 3 Teilscore Kategorie | $s_k = 100 \cdot \min\left(1,\ \dfrac{\ln(1+n_k)}{\ln(1+\mathrm{ref}_k)}\right)$ | 0–100, mehr Orte = besser |
+| 3b Teilscore Hochschule | $s_H = 100 \cdot \left(1 - \min\left(1,\ \dfrac{\ln(1+d)}{\ln(1+d_\mathrm{ref})}\right)\right)$ | 0–100, näher = besser; $d$ in km |
+| 3c Referenzdistanz | $d_\mathrm{ref}$ = P90 von $d$ über alle 3'190 CH-PLZ = **30.1 km** | beim Import vorberechnet |
+| 4 Gewicht | $w_k \in \{0.5,\ 1,\ 2\}$ für alle 7 Attribute | Antwort nicht wichtig / mittel / wichtig |
+| 5 Score | $S = \dfrac{\sum_k w_k\, s_k}{\sum_k w_k}$ | gewichteter Mittelwert über 7 Attribute, gerundet |
 | 6 Beitrag | $b_k = \dfrac{w_k\, s_k}{\sum_k w_k}$ | Punkte von $k$ am Score, $\sum_k b_k = S$ |
 | 7 Rang | $\lfloor 100 \cdot$ Anteil PLZ mit Score $< S \rfloor$ (gleiche Gewichte, gleicher $r$) | „x % der PLZ liegen tiefer“, abgerundet |
 
@@ -27,24 +36,50 @@ Für Ort $p$, Radius $r$ und Kategorie $k$:
 | Ausreisser (Zürich City) würden alles andere klein machen | P99 statt Maximum; ≥ Referenz ⇒ 100 |
 | 1. Bibliothek wichtiger als die 20. | $\ln(1+n)$ → abnehmender Grenznutzen |
 | Alles „nicht wichtig“ ⇒ Division durch 0 | Mindestgewicht 0.5 statt 0 |
+| Distanz: kleiner = besser, ohne natürliche Obergrenze | $1 - \ldots$ dreht die Skala um; ab $d_\mathrm{ref}$ (P90) gibt es 0 Punkte |
+| Distanz: 1 km mehr zählt in der Stadt mehr als auf dem Land | ebenfalls $\ln(1+d)$ → die ersten km zählen am meisten |
 
 Kalibrierung: P95, P99 und P99.5 offline über alle PLZ × Radien verglichen (numpy, gleiche Logik wie Importer).
 Mit P95 bekamen alle grösseren Städte 100 (keine Unterscheidung Zürich ↔ Winterthur ↔ Uster).
 P99 trennt Städte sauber und ist über die Radien stabil:
 
-| PLZ | Ort | r = 0.5 | 1.5 | 3.0 | 5.0 km |
-|---|---|---:|---:|---:|---:|
-| 8001 | Zürich | 100 | 100 | 100 | 100 |
-| 3012 | Bern | 91 | 100 | 99 | 95 |
-| 6003 | Luzern | 98 | 96 | 88 | 83 |
-| 8400 | Winterthur | 96 | 92 | 82 | 76 |
-| 9000 | St. Gallen | 96 | 88 | 77 | 72 |
-| 8610 | Uster | 86 | 67 | 57 | 56 |
-| 3920 | Zermatt | 54 | 41 | 36 | 33 |
-| 7550 | Scuol | 35 | 35 | 30 | 34 |
-| 8484 | Weisslingen | 10 | 9 | 18 | 36 |
+| PLZ | Ort | r = 0.5 | 1.5 | 3.0 | 5.0 km | nächste Hochschule |
+|---|---|---:|---:|---:|---:|---|
+| 8001 | Zürich | 98 | 98 | 98 | 98 | 0.5 km, Universität Zürich |
+| 3012 | Bern | 92 | 100 | 99 | 95 | 0.1 km, Universität Bern |
+| 6003 | Luzern | 98 | 96 | 89 | 84 | 0.2 km, Hochschule Luzern (HSLU) |
+| 8400 | Winterthur | 96 | 93 | 84 | 79 | 0.2 km, ZHAW |
+| 9000 | St. Gallen | 95 | 89 | 79 | 74 | 0.3 km, Universität St. Gallen |
+| 8610 | Uster | 78 | 61 | 52 | 52 | 11.9 km, Universität Zürich |
+| 3920 | Zermatt | 46 | 35 | 31 | 28 | 34.4 km, HES-SO |
+| 7550 | Scuol | 30 | 30 | 26 | 29 | 59.9 km, Fachhochschule Graubünden |
+| 8484 | Weisslingen | 14 | 13 | 21 | 36 | 7.9 km, ZHAW |
 
-: Score bei allen Antworten „mittel“ {.striped}
+: Score bei allen 7 Antworten „mittel“ {.striped}
+
+Mit „Nähe Hochschule“ steigen Orte mit einer Hochschule in einigen km Entfernung leicht (Weisslingen 9 → 13 bei 1.5 km,
+ZHAW Winterthur in 7.9 km), abgelegene Orte sinken (Uster 67 → 61, Zermatt 41 → 35). Zürich 8001 fällt von 100 auf 98, weil der
+Teilscore Hochschule bei 0.5 km „nur“ 88 ist.
+
+## Referenzdistanz $d_\mathrm{ref}$ (P90)
+
+Distanz vom Zentrum jeder PLZ zur nächsten Hochschule (Luftlinie, 3'190 PLZ, 260 Hochschul-Standorte):
+
+| Perzentil | P10 | P25 | P50 | P75 | **P90** | P99 |
+|---|---:|---:|---:|---:|---:|---:|
+| Distanz | 3.7 km | 7.7 km | 13.6 km | 21.0 km | **30.1 km** | 55.7 km |
+
+Warum P90 und nicht P99 wie bei den Kategorien: Bei den Kategorien bestimmt die Referenz, ab wann es **100** Punkte gibt
+(nur die besten 1 %). Bei der Distanz bestimmt sie, ab wann es **0** Punkte gibt. Mit P90 bekommen nur die abgelegensten
+10 % der PLZ 0 Punkte; mit P99 (55.7 km) wäre der Teilscore fast überall hoch und würde kaum unterscheiden.
+
+Teilscore $s_H$ je nach Distanz ($d_\mathrm{ref}$ = 30.1 km):
+
+| $d$ | 0 | 0.5 km | 1 km | 2 km | 5 km | 10 km | 13.6 km (Median) | 20 km | ≥ 30.1 km |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| $s_H$ | 100 | 88 | 80 | 68 | 48 | 30 | 22 | 11 | 0 |
+
+Gespeichert in `osm.meta` (`_id: "refs"`, Feld `hochschule_ref_km`), die Distanz pro PLZ in `osm.plz.hochschule.dist`.
 
 ## Referenzwerte $\mathrm{ref}_k(r)$ (P99)
 
@@ -61,24 +96,31 @@ Gespeichert in `osm.meta` (`_id: "refs"`), alle 10 Radien.
 
 ## Beispiel: 8400 Winterthur, r = 1.5 km
 
-Antworten: Lernen + Nachtleben **wichtig**, Mobilität + Alltag **nicht wichtig**, Rest **mittel**.
+Antworten: Lernen + Nachtleben **wichtig**, Mobilität + Alltag **nicht wichtig**, Rest (inkl. Nähe Hochschule) **mittel**.
 
-| Kategorie | $n_k$ | ref | $s_k$ | $w_k$ | $b_k$ |
+| Attribut | $n_k$ bzw. $d$ | ref | $s_k$ | $w_k$ | $b_k$ |
 |---|---:|---:|---:|---:|---:|
-| Lernen | 12 | 19.2 | 85.3 | 2 | 24.4 |
-| Essen & Kaffee | 210 | 307.2 | 93.4 | 1 | 13.3 |
-| Nachtleben | 48 | 67.2 | 92.2 | 2 | 26.3 |
-| Kultur & Freizeit | 22 | 27.1 | 94.0 | 1 | 13.4 |
-| Mobilität | 26 | 40.0 | 88.8 | 0.5 | 6.3 |
-| Alltag & Gesundheit | 104 | 96.1 | 100.0 | 0.5 | 7.1 |
-| **Summe** | | | | **7** | **91** |
+| Lernen | 12 | 19.2 | 85.3 | 2 | 21.3 |
+| Essen & Kaffee | 210 | 307.2 | 93.4 | 1 | 11.7 |
+| Nachtleben | 48 | 67.2 | 92.2 | 2 | 23.0 |
+| Kultur & Freizeit | 22 | 27.1 | 94.0 | 1 | 11.7 |
+| Mobilität | 26 | 40.0 | 88.8 | 0.5 | 5.5 |
+| Alltag & Gesundheit | 104 | 96.1 | 100.0 | 0.5 | 6.2 |
+| Nähe Hochschule (ZHAW) | 0.17 km | 30.1 km | 95.4 | 1 | 11.9 |
+| **Summe** | | | | **8** | **92** |
 
 Rechnung Lernen: $s = 100 \cdot \ln(13)/\ln(20.2) = 100 \cdot 2.565/3.006 = 85.3$.
-Score $= (2\cdot85.3 + 93.4 + 2\cdot92.2 + 94.0 + 0.5\cdot88.8 + 0.5\cdot100)/7 = 91$ → 99 % der PLZ liegen tiefer.
+Rechnung Nähe Hochschule: $s_H = 100 \cdot (1 - \ln(1.172)/\ln(31.07)) = 100 \cdot (1 - 0.159/3.436) = 95.4$.
+Score $= (2\cdot85.3 + 93.4 + 2\cdot92.2 + 94.0 + 0.5\cdot88.8 + 0.5\cdot100 + 95.4)/8 = 732.2/8 = 92$
+→ 98 % der PLZ liegen tiefer.
 
 ## Limitierungen
 
 - Score misst **Angebot** (Anzahl), nicht Qualität, Preise oder Mieten.
-- Radius = Luftlinie, keine Reisezeit / ÖV-Anbindung.
-- Rang-Verteilung ist schief: Median aller PLZ = 9, ~10 % haben 0 (alpine Dörfer ohne POIs).
+- Radius = Luftlinie, keine Reisezeit / ÖV-Anbindung. Gilt auch für die Distanz zur Hochschule.
+- Nähe Hochschule misst die Distanz zur **nächsten** Hochschule, nicht zu der, an der man studiert.
+- Überschneidung mit „Lernen“: Hochschulen und Bibliotheken zählen dort als Orte im Radius **und** bestimmen
+  die Distanz bei „Nähe Hochschule“. Bewusst so gelassen: „Lernen“ misst die Anzahl im Umkreis,
+  „Nähe Hochschule“ die Distanz zur nächsten – auch wenn sie ausserhalb des Radius liegt.
+- Rang-Verteilung ist schief: Median aller PLZ = 11, 54 PLZ (~2 %) haben 0 (alle „mittel“, r = 1.5 km).
 - Abhängig von OSM-Mappingdichte (siehe [Daten](daten.qmd#datenqualität-limitierungen)).

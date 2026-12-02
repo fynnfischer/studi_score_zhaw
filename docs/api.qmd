@@ -10,7 +10,7 @@ Root-Element immer ein Objekt (Flask `return dict`).
 | Methode | Route | Zweck |
 |---|---|---|
 | GET | `/` | Frontend (`static/index.html`) |
-| GET | `/api/categories` | Kategorien, Fragen, Farben, Radius-Range |
+| GET | `/api/categories` | Kategorien + Score-Attribute, Fragen, Farben, Radius-Range |
 | GET | `/api/search?q=` | Autocomplete PLZ / Ortsname |
 | GET | `/api/plz/<plz>` | Zentrum einer PLZ |
 | POST | `/api/score` | Score + Aufschlüsselung |
@@ -23,7 +23,7 @@ Root-Element immer ein Objekt (Flask `return dict`).
 | 400 | ungültige PLZ / fehlende Parameter | `{"error": "Bitte eine 4-stellige PLZ eingeben"}` |
 | 404 | PLZ nicht im Ortschaftenverzeichnis | `{"error": "PLZ 9999 nicht gefunden"}` |
 | 503 | MongoDB nicht erreichbar (`PyMongoError`) | `{"error": "Datenbank nicht erreichbar (läuft mongod?)"}` |
-| 503 | `osm.meta` leer (PLZ-Import fehlt) | `{"error": "Referenzwerte fehlen -> app/import_plz.py ausführen"}` |
+| 503 | `osm.meta` leer oder ohne Hochschul-Daten (PLZ-Import fehlt / veraltet) | `{"error": "Referenzwerte fehlen -> app/import_plz.py ausführen"}` |
 
 ## GET /api/categories
 
@@ -33,11 +33,21 @@ Root-Element immer ein Objekt (Flask `return dict`).
     {"key": "lernen", "label": "Lernen", "color": "#2a78d6",
      "question": "Wie wichtig sind dir Bibliotheken und Hochschulen?",
      "amenities": ["library", "university", "college"]},
-    "..."
+    "... 6 POI-Kategorien"
+  ],
+  "attributes": [
+    "... die 6 Kategorien von oben",
+    {"key": "hochschule", "label": "Nähe Hochschule", "color": "#8a6a43",
+     "question": "Wie wichtig ist dir eine Hochschule in der Nähe?"}
   ],
   "radius": {"min": 0.5, "max": 5.0, "default": 1.5}
 }
 ```
+
+| Feld | Verwendet für |
+|---|---|
+| `categories` | 6 POI-Kategorien: Karte, Legende, Filter, `/api/pois` |
+| `attributes` | alle 7 Score-Attribute (= Kategorien + Nähe Hochschule): Fragen, Prioritäts-Chips, Radar |
 
 ## GET /api/search
 
@@ -67,7 +77,7 @@ Form-Daten (`application/x-www-form-urlencoded`, im Frontend `$("#score-form").s
 |---|---|---|---|
 | `plz` | 4 Ziffern | – | Pflicht |
 | `radius` | float km | 1.5 | wird auf 0.5er-Stufe in [0.5, 5] gerundet |
-| `w_lernen`, `w_essen`, `w_nachtleben`, `w_kultur`, `w_mobilitaet`, `w_alltag` | 0/1/2 | 1 | nicht wichtig / mittel / wichtig |
+| `w_lernen`, `w_essen`, `w_nachtleben`, `w_kultur`, `w_mobilitaet`, `w_alltag`, `w_hochschule` | 0/1/2 | 1 | nicht wichtig / mittel / wichtig |
 
 ```bash
 curl -X POST http://127.0.0.1:5000/api/score \
@@ -75,19 +85,23 @@ curl -X POST http://127.0.0.1:5000/api/score \
 ```
 ```json
 {
-  "score": 91,
-  "percentile": 99,
+  "score": 92,
+  "percentile": 98,
   "n_plz": 3190,
   "ref_percentile": 99,
+  "hochschule_ref_percentile": 90,
   "radius": 1.5,
   "area_km2": 7.07,
   "total_pois": 422,
   "location": {"plz": "8400", "name": "Winterthur", "canton": "ZH", "lat": 47.4993, "lon": 8.7264, "...": "..."},
   "categories": [
-    {"key": "lernen", "label": "Lernen", "color": "#2a78d6",
+    {"key": "lernen", "label": "Lernen", "color": "#2a78d6", "kind": "anzahl",
      "count": 12, "density": 1.7, "ref": 19.22, "subscore": 85.3,
-     "level": 2, "level_label": "wichtig", "weight": 2.0, "contribution": 24.4},
-    "... 6 Einträge"
+     "level": 2, "level_label": "wichtig", "weight": 2.0, "contribution": 21.3},
+    "... 5 weitere Kategorien",
+    {"key": "hochschule", "label": "Nähe Hochschule", "color": "#8a6a43", "kind": "distanz",
+     "dist_km": 0.17, "ref": 30.07, "subscore": 95.4,
+     "level": 1, "level_label": "mittel", "weight": 1.0, "contribution": 11.9}
   ],
   "nearest_hochschule": {"name": "ZHAW", "standort": "ZHAW", "amenity": "college",
                          "lat": 47.4978, "lon": 8.7264, "dist": 172,
@@ -99,12 +113,15 @@ curl -X POST http://127.0.0.1:5000/api/score \
 |---|---|
 | `score` | Gesamtscore 0–100 |
 | `percentile` | % aller CH-PLZ mit tieferem Score (gleiche Gewichte + Radius) |
-| `categories[].count` | Anzahl POIs im Radius |
-| `categories[].density` | POIs / km² (nur Info) |
-| `categories[].ref` | Referenz P99 für diesen Radius |
-| `categories[].subscore` | Teilscore $s_k$ |
+| `categories[]` | 7 Zeilen = alle Score-Attribute (Reihenfolge wie `attributes`) |
+| `categories[].kind` | `anzahl` (POI-Kategorie) oder `distanz` (Nähe Hochschule) |
+| `categories[].count` | nur `anzahl`: Anzahl POIs im Radius |
+| `categories[].density` | nur `anzahl`: POIs / km² (nur Info) |
+| `categories[].dist_km` | nur `distanz`: Luftlinie zur nächsten Hochschule in km |
+| `categories[].ref` | `anzahl`: Referenz P99 für diesen Radius; `distanz`: $d_\mathrm{ref}$ (P90) in km |
+| `categories[].subscore` | Teilscore $s_k$ bzw. $s_H$ |
 | `categories[].contribution` | Punkte am Gesamtscore $b_k$ |
-| `nearest_hochschule` | nächste Hochschule in der ganzen CH (unabhängig vom Radius); `name` = Hochschule auf Deutsch (z. B. „Universität Bern“, „ETH Lausanne (EPFL)“), `standort` = OSM-Name des Gebäudes/Instituts/der Bibliothek, `dist` = Luftlinie in m ab PLZ-Zentrum; `null`, falls keine. Fliesst **nicht** in den Score ein |
+| `nearest_hochschule` | nächste Hochschule in der ganzen CH (unabhängig vom Radius); `name` = Hochschule auf Deutsch (z. B. „Universität Bern“, „ETH Lausanne (EPFL)“), `standort` = OSM-Name des Gebäudes/Instituts/der Bibliothek, `dist` = Luftlinie in m ab PLZ-Zentrum. Beim PLZ-Import berechnet (`osm.plz.hochschule`), Basis für den Teilscore „Nähe Hochschule“ |
 
 ## GET /api/pois
 
@@ -135,8 +152,7 @@ curl -X POST http://127.0.0.1:5000/api/score \
 # Anzahl pro Kategorie
 [{"$match": geo_filter}, {"$group": {"_id": "$category", "n": {"$sum": 1}}}]
 
-# Nächste Hochschule: Kandidaten nach Distanz, erster mit erkennbarer Hochschule gewinnt
-# (hochschulen.institution(): Website-Domain, sonst Name/Betreiber -> deutscher Name)
-[{"$geoNear": {"near": {"type": "Point", "coordinates": [lon, lat]}, "distanceField": "dist",
-               "spherical": True, "query": {"amenity": {"$in": ["university", "college", "library"]}}}}]
+# Nächste Hochschule: nicht pro Request, sondern einmal beim PLZ-Import (import_plz.py)
+# Kandidaten university/college/library -> hochschulen.site() -> nächster Standort pro PLZ
+amenities.find({"amenity": {"$in": ["university", "college", "library"]}})
 ```

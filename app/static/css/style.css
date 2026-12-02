@@ -340,10 +340,12 @@ svg { width: 22px; height: 22px; fill: currentColor; }
 /* Leaflet-Marker für das Zentrum */
 .badge.uni { background: #eceef2; font-size: 14px; }
 #kpi-uni-note a { color: inherit; }
+.uni-chip { border-color: #8a6a43; color: #8a6a43; font-weight: 500; }
+.uni-chip.hidden { display: none; }
 .uni-marker {
   width: 28px; height: 28px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  background: #fff; border: 2px solid var(--ink); font-size: 15px;
+  background: #fff; border: 2.5px solid #8a6a43; font-size: 15px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 .center-marker {
