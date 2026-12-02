@@ -15,7 +15,7 @@ const LEVELS = ["nicht wichtig", "mittel", "wichtig"];
 let categories = [];      // aus /api/categories
 let catByKey = {};
 let map, radarChart;
-let centerMarker = null, radiusCircle = null;
+let centerMarker = null, radiusCircle = null, uniMarker = null;
 let layers = {};          // Kategorie -> L.layerGroup
 let hidden = {};          // Kategorie -> true, wenn auf der Karte ausgeblendet
 let lastResult = null;
@@ -306,6 +306,16 @@ function renderScore(data) {
     $("#kpi-worst-note").text("Teilscore " + Math.round(worst.subscore));
   }
 
+  // Nächste Hochschule (ganze Schweiz, Luftlinie ab Zentrum der PLZ)
+  const uni = data.nearest_hochschule;
+  if (uni) {
+    $("#kpi-uni").text(formatDist(uni.dist));
+    $("#kpi-uni-note").html(esc(uni.name) + ' · <a href="#" id="show-uni">auf Karte zeigen</a>');
+  } else {
+    $("#kpi-uni").text("–");
+    $("#kpi-uni-note").text("keine gefunden");
+  }
+
   // Radar-Chart aktualisieren
   radarChart.data.datasets[0].data = data.categories.map(function (c) { return c.subscore; });
   radarChart.data.datasets[1].data = data.categories.map(function (c) { return c.weight * 50; });
@@ -373,8 +383,39 @@ function loadPois(data) {
       (loc.center_source === "osm" ? "Median der OSM-Orte" : "swisstopo") + ")").addTo(map);
     map.fitBounds(radiusCircle.getBounds(), { padding: [10, 10] });
 
+    // Nächste Hochschule: eigener Marker, unabhängig von Radius und Kategorie-Filter
+    if (uniMarker) map.removeLayer(uniMarker);
+    uniMarker = null;
+    const uni = data.nearest_hochschule;
+    if (uni) {
+      let popup = "<strong>" + esc(uni.name) + "</strong><br>Nächste Hochschule · " +
+        formatDist(uni.dist) + " Luftlinie vom Zentrum";
+      if (uni.standort && uni.standort !== uni.name) {
+        popup += "<br>Standort: " + esc(uni.standort) + " (" + AMENITY_LABELS[uni.amenity] + ")";
+      }
+      if (uni.street) popup += "<br>" + esc(uni.street);
+      if (uni.website) popup += '<br><a href="' + esc(uni.website) + '" target="_blank">Website</a>';
+      uniMarker = L.marker([uni.lat, uni.lon], {
+        icon: L.divIcon({ className: "", html: '<div class="uni-marker">🎓</div>', iconSize: [28, 28] }),
+        zIndexOffset: 1000
+      })
+        .bindTooltip("<strong>" + esc(uni.name) + "</strong><br><span>Nächste Hochschule · " +
+          formatDist(uni.dist) + "</span>", { direction: "top", offset: [0, -14], className: "poi-tooltip" })
+        .bindPopup(popup)
+        .addTo(map);
+    }
+
     updateLayerVisibility();
   });
+}
+
+// Karte so zoomen, dass Zentrum und nächste Hochschule sichtbar sind
+function showUniOnMap() {
+  if (!uniMarker || !centerMarker) return;
+  scrollToEl("#map-card");
+  map.fitBounds(L.latLngBounds([centerMarker.getLatLng(), uniMarker.getLatLng()]).extend(radiusCircle.getBounds()),
+    { padding: [40, 40], maxZoom: 16 });
+  uniMarker.openPopup();
 }
 
 function updateLayerVisibility() {
@@ -436,6 +477,11 @@ $(document).ready(function () {
   // Schritt 2 -> 3
   $("#show-result").click(function () {
     calculate(true);
+  });
+
+  $(document).on("click", "#show-uni", function () {
+    showUniOnMap();
+    return false;
   });
 
   // Enter sendet ab (auch wenn die Datalist-Vorschläge offen sind)

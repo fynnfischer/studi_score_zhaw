@@ -12,6 +12,7 @@ from flask import Flask, request
 from pymongo.errors import PyMongoError
 
 import scoring
+import hochschulen
 from categories import CATEGORIES, CATEGORY_KEYS
 from db import amenities, meta, plz
 
@@ -59,6 +60,37 @@ def count_by_category(lat, lon, radius_km):
     for row in amenities.aggregate(pipeline):
         counts[row["_id"]] = row["n"]
     return counts
+
+
+def nearest_hochschule(lat, lon):
+    """Nächste Hochschule in der ganzen Schweiz (unabhängig vom Radius), Distanz in m Luftlinie.
+
+    Kandidaten (university, college, library) nach Distanz sortiert; der erste, der einer Hochschule
+    zugeordnet werden kann, gewinnt (Zuordnung + deutsche Namen: hochschulen.py).
+    """
+    pipeline = [
+        {"$geoNear": {"near": {"type": "Point", "coordinates": [lon, lat]},  # nutzt den 2dsphere-Index
+                      "distanceField": "dist", "spherical": True,
+                      "query": {"amenity": {"$in": hochschulen.CANDIDATE_AMENITIES}}}},
+    ]
+    for d in amenities.aggregate(pipeline):
+        name = hochschulen.institution(d)
+        if name:
+            break
+    else:
+        return None
+    p_lon, p_lat = d["location"]["coordinates"]
+    return {
+        "name": name,                                  # Hochschule, deutsch, z. B. "Universität Bern"
+        "standort": d.get("name:de") or d.get("name"),  # OSM-Name des Gebäudes/Instituts/der Bibliothek
+        "amenity": d["amenity"],
+        "lat": p_lat,
+        "lon": p_lon,
+        "dist": round(d["dist"]),
+        "street": " ".join(x for x in [d.get("street"), d.get("housenumber")] if x) or None,
+        "city": d.get("city"),
+        "website": d.get("website"),
+    }
 
 
 _ref_cache = {}
@@ -163,6 +195,7 @@ def post_score():
         percentile=scoring.percentile(result["score"], distribution),
         ref_percentile=ref["percentile"],
         n_plz=len(distribution),
+        nearest_hochschule=nearest_hochschule(doc["lat"], doc["lon"]),
     )
     return result
 

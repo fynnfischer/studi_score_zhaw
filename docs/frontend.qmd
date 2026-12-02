@@ -36,7 +36,7 @@ Kompakte Leiste im Resultat: Prioritäts-Chip anklicken wechselt nicht wichtig �
 │ 92/100             99 % der Schweizer PLZ liegen tiefer        │
 │ StudiScore für     [██████████████████████████|░░░░]           │
 │ 8400 Winterthur                                                │
-│ Orte im Umkreis │ Stärkste Kategorie │ Schwächste Kategorie    │
+│ Orte im Umkreis │ Stärkste │ Schwächste │ Nächste Hochschule   │
 │ Karte (Leaflet) + Legende │ Radar (Chart.js)                   │
 │ So entsteht der Score     │ In deiner Nähe                     │
 └──────────────────────────────────────────────────────────────┘
@@ -52,7 +52,7 @@ Viel Weissraum: Sektionen 56–72 px Padding, Karte/Charts mit 72 px Abstand sta
 | Schritt 2 | `#prefs`, `#radius`, `#questions`, `#show-result` | Fragen aus `/api/categories` generiert → `calculate(true)` |
 | Leiste | `#score-form`, `#radius-compact`, `#prio-chips` | Suchfeld `#plz-input` (sichtbar), `#plz` (hidden, wird gesendet), Lupe = Submit-Button; Enter sendet ab |
 | Hero | `#score-value`, `#bar-fill` | Score, Rang, Verlaufsbalken rot→gelb→grün |
-| KPIs | `#kpi-total`, `#kpi-best`, `#kpi-worst` | Anzahl Orte, beste/schwächste Kategorie |
+| KPIs | `#kpi-total`, `#kpi-best`, `#kpi-worst`, `#kpi-uni` | Anzahl Orte, beste/schwächste Kategorie, nächste Hochschule (Distanz + Name, „auf Karte zeigen“ zoomt auf Zentrum + 🎓-Marker) |
 | Karte | `#map`, `#legend` | Leaflet + Filter-Chips |
 | Radar | `#radar` | Chart.js |
 | Aufschlüsselung | `#breakdown-rows` | Kopfzeile Kategorie/Prio/Score/Punkte, Zeile je Kategorie + Total |

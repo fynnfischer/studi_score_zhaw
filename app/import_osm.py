@@ -20,7 +20,9 @@ from db import amenities
 DEFAULT_FILE = Path(__file__).resolve().parents[1] / "data" / "osm-output.zip"
 
 # Tags, die wir zusätzlich speichern (fürs Popup auf der Karte). Kursformat ohne "addr:"-Präfix.
-EXTRA_TAGS = ["street", "housenumber", "postcode", "city", "opening_hours", "website", "wheelchair", "cuisine"]
+# operator, contact:website, name:de: für die Zuordnung zur Hochschule (hochschulen.py)
+EXTRA_TAGS = ["street", "housenumber", "postcode", "city", "opening_hours", "website", "wheelchair", "cuisine",
+              "operator", "contact:website", "name:de"]
 
 
 def load_nodes(path):

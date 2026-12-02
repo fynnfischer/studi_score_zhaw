@@ -115,6 +115,21 @@ GeoJSON-Reihenfolge ist **`[lon, lat]`** (nicht lat/lon wie bei Leaflet).
  "refs": [{"lernen": 3.0, "essen": 70.3, "nachtleben": 16.0, "...": "..."}, "... 10 Einträge"]}
 ```
 
+## Nächste Hochschule
+
+Das Dashboard zeigt die nächste Hochschule (ganze Schweiz, Luftlinie ab PLZ-Zentrum). Sie fliesst **nicht** in den Score ein.
+Die Rohdaten eignen sich dafür nur mit einer Zuordnung (`app/hochschulen.py`):
+
+- Viele `university`-Nodes sind Institute oder Gebäude („Geographisches Institut“, „Settore B“), nicht die Hochschule selbst.
+- Fachhochschulen (ZHAW, HSLU, BFH, …) sind meist `college`, zusammen mit Berufs-, Sprach- und Weiterbildungsschulen.
+- EPFL, UNIL und FHNW haben keinen eigenen `university`/`college`-Node, aber Campus-Bibliotheken (`library`).
+
+Kandidaten sind daher `university`, `college` und `library`. Die Hochschule wird über die Domain der Website
+(z. B. `*.unibe.ch` → „Universität Bern“) bestimmt, sonst über Muster in Name und Betreiber (`operator`).
+Angezeigt wird immer der **deutsche Name** der Hochschule; der OSM-Name des Gebäudes erscheint nur als „Standort“ im Karten-Popup.
+Einträge ohne erkennbare Hochschule (Berufsschulen, Gemeindebibliotheken, „Tai Chi Genève“ …) werden ignoriert.
+Selbsttest: `uv run python app/hochschulen.py`.
+
 ## Datenqualität / Limitierungen
 
 - OSM ist crowdsourced: Abdeckung in Städten deutlich besser als auf dem Land → Score misst auch Mapping-Aktivität.
