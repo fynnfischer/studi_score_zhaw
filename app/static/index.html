@@ -26,10 +26,12 @@
     <section class="landing" id="landing">
       <p class="landing-kicker">StudiScore</p>
       <h1 class="landing-title">Wie studi-freundlich<br>ist dein Ort?</h1>
-      <p class="landing-sub">Postleitzahl eingeben – wir zählen Bibliotheken, Cafés, Bars, Kultur und mehr im Umkreis und messen die Distanz zur nächsten Hochschule.</p>
+      <p class="landing-sub">Postleitzahl, Ort oder Schweizer Adresse eingeben – wir zählen Bibliotheken, Cafés, Bars, Kultur und mehr im Umkreis und messen die Distanz zur nächsten Hochschule.</p>
       <form id="landing-form" class="landing-search" autocomplete="off">
-        <input type="text" id="landing-input" placeholder="Postleitzahl eingeben" list="plz-suggestions" maxlength="40" autofocus>
+        <input type="text" id="landing-input" placeholder="PLZ, Ort oder Adresse eingeben" maxlength="120"
+          aria-autocomplete="list" aria-controls="landing-suggestions" autofocus>
         <button type="submit" class="btn-dark">Los</button>
+        <div id="landing-suggestions" class="search-suggestions hidden" role="listbox" aria-label="Suchvorschläge"></div>
       </form>
       <div id="landing-status" class="status landing-status"></div>
       <div class="examples">
@@ -64,11 +66,15 @@
     <header class="topbar">
       <h2 class="brand">StudiScore</h2>
       <form id="score-form" class="search" autocomplete="off">
-        <!-- sichtbares Suchfeld (ohne name), die PLZ geht über das versteckte Feld an den Server -->
-        <input type="text" id="plz-input" placeholder="PLZ oder Ort" list="plz-suggestions" maxlength="40">
+        <!-- Sichtbarer Suchtext; die ausgewählte PLZ oder Adresse geht über Hidden-Felder an den Server. -->
+        <input type="text" id="plz-input" placeholder="PLZ, Ort oder Adresse" maxlength="120"
+          aria-autocomplete="list" aria-controls="score-suggestions">
         <input type="hidden" id="plz" name="plz">
-        <datalist id="plz-suggestions"></datalist>
+        <input type="hidden" id="center-lat" name="center_lat">
+        <input type="hidden" id="center-lon" name="center_lon">
+        <input type="hidden" id="location-label" name="location_label">
         <button type="submit" class="search-btn" title="Score berechnen"><svg viewBox="0 0 24 24"><path d="M10 2a8 8 0 0 1 6.3 12.9l5.4 5.4-1.4 1.4-5.4-5.4A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg></button>
+        <div id="score-suggestions" class="search-suggestions hidden" role="listbox" aria-label="Suchvorschläge"></div>
       </form>
       <div class="compact-radius">
         <input type="range" id="radius-compact" min="0.5" max="5" step="0.5" value="1.5" aria-label="Radius">

@@ -5,12 +5,19 @@ Start:  uv run python app/server.py   ->  http://127.0.0.1:5000/
 Liefert das Frontend aus static/ und JSON-APIs (immer dict, nie Liste – siehe Slides SW 3).
 """
 
+import html
+import json
+import math
 import os
 import re
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 from flask import Flask, request
 from pymongo.errors import PyMongoError
 
+import hochschulen
 import scoring
 from categories import CATEGORIES, CATEGORY_KEYS, SCORE_ATTRIBUTES, SCORE_KEYS
 from db import amenities, meta, plz
@@ -19,6 +26,7 @@ app = Flask(__name__)
 
 RADIUS_MIN, RADIUS_MAX = scoring.RADII[0], scoring.RADII[-1]
 PLZ_RE = re.compile(r"^\d{4}$")
+GEOADMIN_SEARCH_URL = "https://api3.geo.admin.ch/rest/services/api/SearchServer"
 
 
 # ---------- Hilfsfunktionen ----------
@@ -39,6 +47,7 @@ def location_doc(doc):
     return {
         "plz": doc["_id"],
         "name": doc["name"],
+        "label": f'{doc["_id"]} {doc["name"]}',
         "gemeinde": doc["gemeinde"],
         "canton": doc["canton"],
         "lat": doc["lat"],
@@ -78,7 +87,46 @@ def reference_data():
         # pro PLZ: Anzahl je Radius + Distanz zur nächsten Hochschule (km) -> Rang-Vergleich
         _ref_cache["plz_data"] = [(d["counts"], d["hochschule"]["dist"] / 1000)
                                   for d in plz.find({}, {"counts": 1, "hochschule.dist": 1})]
+        _ref_cache["hochschul_sites"] = []
+        for candidate in amenities.find({"amenity": {"$in": hochschulen.CANDIDATE_AMENITIES}}):
+            site = hochschulen.site(candidate)
+            if site is not None:
+                _ref_cache["hochschul_sites"].append(site)
     return _ref_cache
+
+
+def geocode_address(query):
+    params = urlencode({
+        "searchText": query,
+        "type": "locations",
+        "origins": "address",
+        "limit": 5,
+    })
+    req = Request(f"{GEOADMIN_SEARCH_URL}?{params}", headers={"User-Agent": "StudiScore/0.1"})
+    with urlopen(req, timeout=5) as response:
+        payload = json.load(response)
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+        raise ValueError("Unexpected geo.admin.ch response")
+
+    results = []
+    for result in payload["results"]:
+        if not isinstance(result, dict):
+            continue
+        attrs = result.get("attrs")
+        if not isinstance(attrs, dict) or not isinstance(attrs.get("label"), str):
+            continue
+        try:
+            lat, lon = float(attrs["lat"]), float(attrs["lon"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not math.isfinite(lat) or not math.isfinite(lon) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+            continue
+        label = re.sub(r"<[^>]*>", "", attrs["label"]).strip()
+        label = html.unescape(label)
+        if label:
+            results.append({"label": label, "name": label, "lat": lat, "lon": lon, "source": "geo.admin.ch"})
+    return results
 
 
 @app.errorhandler(PyMongoError)
@@ -125,13 +173,26 @@ def search_plz():
     return {"results": [{"plz": d["_id"], "name": d["name"], "canton": d["canton"]} for d in cursor]}
 
 
+@app.route("/api/geocode")
+def search_address():
+    query = request.args.get("q", "").strip()
+    if len(query) < 3:
+        return error("Adresse muss mindestens 3 Zeichen enthalten", 400)
+    try:
+        return {"results": geocode_address(query)}
+    except (URLError, TimeoutError, ValueError) as e:
+        app.logger.error("Adresssuche via geo.admin.ch fehlgeschlagen: %s", e)
+        return error("Adresssuche momentan nicht verfügbar", 502)
+
+
 @app.route("/api/score", methods=["POST"])
 def post_score():
-    """Score für PLZ + Radius + Antworten. Form-Felder: plz, radius, w_<attribut> (0/1/2)."""
+    """Score für PLZ oder Adresse + Radius + Antworten."""
     code = (request.form.get("plz") or "").strip()
-    app.logger.info("score: plz=%s radius=%s", code, request.form.get("radius"))
-    if not PLZ_RE.match(code):
-        return error("Bitte eine 4-stellige PLZ eingeben", 400)
+    app.logger.info("score: location=%s radius=%s", code or request.form.get("location_label"),
+                    request.form.get("radius"))
+    if code and not PLZ_RE.match(code):
+        return error("Bitte eine 4-stellige PLZ oder bekannte Adresse eingeben", 400)
     radius = parse_radius(request.form.get("radius", 1.5))
     if radius is None:
         return error("Ungültiger Radius", 400)
@@ -143,18 +204,48 @@ def post_score():
         except ValueError:
             levels[k] = 1
 
-    doc = plz.find_one({"_id": code})
-    if doc is None:
-        return error(f"PLZ {code} nicht gefunden", 404)
+    doc = None
+    if code:
+        doc = plz.find_one({"_id": code})
+        if doc is None:
+            return error(f"PLZ {code} nicht gefunden", 404)
+        location = location_doc(doc)
+        lat, lon = doc["lat"], doc["lon"]
+    else:
+        try:
+            lat = float(request.form["center_lat"])
+            lon = float(request.form["center_lon"])
+        except (KeyError, TypeError, ValueError):
+            return error("Bitte eine PLZ oder bekannte Adresse eingeben", 400)
+        if (not math.isfinite(lat) or not math.isfinite(lon)
+                or not -90 <= lat <= 90 or not -180 <= lon <= 180):
+            return error("Ungültige Adresse", 400)
+        label = (request.form.get("location_label") or "").strip()
+        if not label:
+            return error("Bitte eine bekannte Adresse auswählen", 400)
+        location = {
+            "plz": None,
+            "name": label,
+            "label": label,
+            "gemeinde": None,
+            "canton": None,
+            "lat": lat,
+            "lon": lon,
+            "center_source": "address",
+        }
 
     ref = reference_data()
-    if ref is None or doc.get("hochschule") is None:
+    if ref is None or (doc is not None and doc.get("hochschule") is None):
         return error("Referenzwerte fehlen -> app/import_plz.py ausführen", 503)
+    nearest_uni = (doc["hochschule"] if doc is not None
+                   else hochschulen.nearest(lat, lon, ref["hochschul_sites"]))
+    if nearest_uni is None:
+        return error("Keine Hochschul-Standorte gefunden -> app/import_plz.py ausführen", 503)
     i = scoring.radius_index(radius)
     refs = ref["refs"][i]
     hs_ref = ref["hochschule_ref_km"]
-    counts = count_by_category(doc["lat"], doc["lon"], radius)
-    result = scoring.compute(counts, radius, refs, levels, doc["hochschule"]["dist"] / 1000, hs_ref)
+    counts = count_by_category(lat, lon, radius)
+    result = scoring.compute(counts, radius, refs, levels, nearest_uni["dist"] / 1000, hs_ref)
 
     # Vergleich: gleiche Gewichte + gleicher Radius auf alle CH-PLZ anwenden -> Perzentil
     weights = scoring.weights_from_levels(levels)
@@ -164,7 +255,7 @@ def post_score():
         distribution.append(round(scoring.total_score(subs, weights)))
 
     result.update(
-        location=location_doc(doc),
+        location=location,
         radius=radius,
         area_km2=round(scoring.area_km2(radius), 2),
         total_pois=sum(counts.values()),
@@ -172,7 +263,7 @@ def post_score():
         ref_percentile=ref["percentile"],
         n_plz=len(distribution),
         hochschule_ref_percentile=scoring.REF_DIST_PERCENTILE,
-        nearest_hochschule=doc["hochschule"],  # beim PLZ-Import berechnet (hochschulen.py)
+        nearest_hochschule=nearest_uni,
     )
     return result
 

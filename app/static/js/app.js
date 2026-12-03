@@ -23,6 +23,11 @@ let hidden = {};          // Kategorie -> true, wenn auf der Karte ausgeblendet
 let lastResult = null;
 let lastPois = [];
 let recalcTimer = null;
+let selectedLocation = null;
+let suggestTimer = null;
+let suggestSequence = 0;
+let suggestLocalRequest = null;
+let suggestAddressRequest = null;
 
 // ---------- Hilfsfunktionen ----------
 
@@ -193,29 +198,113 @@ function initChart() {
   });
 }
 
-// ---------- PLZ-Suche ----------
+// ---------- Orts- und Adresssuche ----------
 
-function suggest(q) {
-  $.getJSON("/api/search", { q: q }, function (json) {
-    const list = $("#plz-suggestions").empty();
-    json.results.forEach(function (r) {
-      list.append('<option value="' + r.plz + " " + esc(r.name) + '">' + r.canton + "</option>");
-    });
-  });
+function addSuggestion(list, label, detail, location) {
+  const item = $('<button type="button" class="search-suggestion" role="option"></button>');
+  $("<span>").addClass("search-suggestion-label").text(label).appendTo(item);
+  if (detail) $("<span>").addClass("search-suggestion-detail").text(detail).appendTo(item);
+  item.data("location", location);
+  list.append(item).removeClass("hidden");
 }
 
-// Eingabe -> PLZ. "8400 Winterthur" oder "8400" direkt, sonst Ortsname suchen.
-function resolvePlz(text, callback) {
-  const m = text.match(/\b\d{4}\b/);
-  if (m) return callback(m[0]);
-  $.getJSON("/api/search", { q: text }, function (json) {
-    if (json.results.length) {
-      $("#plz-input, #landing-input").val(json.results[0].plz + " " + json.results[0].name);
-      callback(json.results[0].plz);
-    } else {
-      setStatus("Kein Ort gefunden: " + text);
-    }
-  });
+function suggest(q, input) {
+  clearTimeout(suggestTimer);
+  const sequence = ++suggestSequence;
+  if (suggestLocalRequest) suggestLocalRequest.abort();
+  if (suggestAddressRequest) suggestAddressRequest.abort();
+  const list = $(input).closest("form").find(".search-suggestions").empty().addClass("hidden");
+  if (q.length < 2) return;
+
+  suggestTimer = setTimeout(function () {
+    suggestLocalRequest = $.getJSON("/api/search", { q: q }).done(function (json) {
+      if (sequence !== suggestSequence) return;
+      json.results.forEach(function (r) {
+        addSuggestion(list, r.plz + " " + r.name, r.canton, r);
+      });
+    });
+
+    if (q.length < 3 || /^\d+$/.test(q)) return;
+    suggestAddressRequest = $.getJSON("/api/geocode", { q: q }).done(function (json) {
+      if (sequence !== suggestSequence) return;
+      json.results.forEach(function (r) {
+        addSuggestion(list, r.label, "Adresse · geo.admin.ch", r);
+      });
+    });
+  }, 400);
+}
+
+function locationLabel(loc) {
+  return loc.label || (loc.plz ? loc.plz + " " + loc.name : loc.name);
+}
+
+function setSelectedLocation(loc) {
+  loc.label = locationLabel(loc);
+  selectedLocation = loc;
+  $(".search-suggestions").empty().addClass("hidden");
+  $("#plz").val(loc.plz || "");
+  $("#center-lat").val(loc.lat);
+  $("#center-lon").val(loc.lon);
+  $("#location-label").val(loc.plz ? "" : loc.label);
+  $("#plz-input, #landing-input").val(loc.label);
+}
+
+function geocodeAddress(text, callback) {
+  setStatus("Suche Adresse …", true);
+  $.getJSON("/api/geocode", { q: text })
+    .done(function (json) {
+      if (json.results.length) {
+        callback(json.results[0]);
+      } else {
+        setStatus("Keine passende Schweizer Adresse gefunden: " + text);
+      }
+    })
+    .fail(function (xhr) {
+      setStatus(xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : "Adresssuche nicht erreichbar");
+    });
+}
+
+// PLZ und Orte bleiben lokal; andere Suchbegriffe werden via geo.admin.ch als Adresse gesucht.
+function resolveLocation(text, callback) {
+  if (selectedLocation && text === selectedLocation.label) {
+    callback(selectedLocation);
+    return;
+  }
+
+  const postalCode = text.match(/^\s*(\d{4})(?:\s+(.+))?\s*$/);
+  if (postalCode && (!postalCode[2] || !/\d/.test(postalCode[2]))) {
+    $.getJSON("/api/plz/" + postalCode[1])
+      .done(callback)
+      .fail(function (xhr) {
+        if (xhr.status === 404 && postalCode[2]) {
+          geocodeAddress(text, callback);
+        } else {
+          setStatus(xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : "Server nicht erreichbar");
+        }
+      });
+    return;
+  }
+
+  if (/\d/.test(text)) {
+    geocodeAddress(text, callback);
+    return;
+  }
+
+  $.getJSON("/api/search", { q: text })
+    .done(function (json) {
+      if (!json.results.length) {
+        geocodeAddress(text, callback);
+        return;
+      }
+      $.getJSON("/api/plz/" + json.results[0].plz)
+        .done(callback)
+        .fail(function (xhr) {
+          setStatus(xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : "Server nicht erreichbar");
+        });
+    })
+    .fail(function () {
+      setStatus("Server nicht erreichbar");
+    });
 }
 
 // ---------- Score berechnen (POST wie SW 10) ----------
@@ -229,22 +318,15 @@ function scrollToEl(selector) {
 function goToPrefs() {
   const text = $.trim($("#landing-input").val());
   if (!text) {
-    setStatus("Bitte PLZ eingeben");
+    setStatus("Bitte PLZ, Ort oder Adresse eingeben");
     return;
   }
-  resolvePlz(text, function (plz) {
-    $.getJSON("/api/plz/" + plz)
-      .done(function (loc) {
-        setStatus("");
-        $("#plz").val(plz);
-        $("#plz-input, #landing-input").val(loc.plz + " " + loc.name);
-        $("#prefs-place").text(loc.plz + " " + loc.name + " (" + loc.canton + ")");
-        $("#prefs").removeClass("hidden");
-        scrollToEl("#prefs");
-      })
-      .fail(function (xhr) {
-        setStatus(xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : "Server nicht erreichbar");
-      });
+  resolveLocation(text, function (loc) {
+    setSelectedLocation(loc);
+    setStatus("");
+    $("#prefs-place").text(locationLabel(loc) + (loc.canton ? " (" + loc.canton + ")" : ""));
+    $("#prefs").removeClass("hidden");
+    scrollToEl("#prefs");
   });
 }
 
@@ -261,11 +343,11 @@ function showDashboard(scroll) {
 function calculate(scroll) {
   const text = $.trim($("#plz-input").val());
   if (!text) {
-    setStatus("Bitte PLZ eingeben");
+    setStatus("Bitte PLZ, Ort oder Adresse eingeben");
     return;
   }
-  resolvePlz(text, function (plz) {
-    $("#plz").val(plz);
+  resolveLocation(text, function (loc) {
+    setSelectedLocation(loc);
     setStatus("Berechne …", true);
     $.post("/api/score", $("#score-form").serialize())
       .done(function (data) {
@@ -284,10 +366,11 @@ function calculate(scroll) {
 
 function renderScore(data) {
   const loc = data.location;
+  const placeLabel = locationLabel(loc);
   $("#score-value").text(data.score);
-  $("#score-caption").html("StudiScore für" + '<span class="place">' + loc.plz + " " + esc(loc.name) +
-    ' <span class="canton">' + loc.canton + "</span></span>");
-  $("#prefs-place").text(loc.plz + " " + loc.name + " (" + loc.canton + ")");
+  $("#score-caption").html("StudiScore für" + '<span class="place">' + esc(placeLabel) +
+    (loc.canton ? ' <span class="canton">' + esc(loc.canton) + "</span>" : "") + "</span>");
+  $("#prefs-place").text(placeLabel + (loc.canton ? " (" + loc.canton + ")" : ""));
 
   // Verlaufsbalken: Verlauf über ganze Breite, sichtbar bis zum Score
   const barWidth = $(".bar").width();
@@ -312,7 +395,7 @@ function renderScore(data) {
     $("#kpi-worst-note").text("Teilscore " + Math.round(worst.subscore));
   }
 
-  // Nächste Hochschule (ganze Schweiz, Luftlinie ab Zentrum der PLZ)
+  // Nächste Hochschule (ganze Schweiz, Luftlinie ab gewähltem Zentrum)
   const uni = data.nearest_hochschule;
   if (uni) {
     $("#kpi-uni").text(formatDist(uni.dist));
@@ -385,10 +468,12 @@ function loadPois(data) {
       radius: data.radius * 1000, color: "#16171d", weight: 1, opacity: 0.5, dashArray: "4 6",
       fillColor: "#16171d", fillOpacity: 0.03, interactive: false  // sonst blockiert der Kreis die Tooltips
     }).addTo(map);
+    const centerSource = loc.center_source === "address"
+      ? "Adresssuche via geo.admin.ch"
+      : (loc.center_source === "osm" ? "Median der OSM-Orte" : "swisstopo");
     centerMarker = L.marker([loc.lat, loc.lon], {
       icon: L.divIcon({ className: "", html: '<div class="center-marker"></div>', iconSize: [18, 18] })
-    }).bindPopup("<strong>" + loc.plz + " " + esc(loc.name) + "</strong><br>Zentrum (" +
-      (loc.center_source === "osm" ? "Median der OSM-Orte" : "swisstopo") + ")").addTo(map);
+    }).bindPopup("<strong>" + esc(locationLabel(loc)) + "</strong><br>Zentrum (" + centerSource + ")").addTo(map);
     map.fitBounds(radiusCircle.getBounds(), { padding: [10, 10] });
 
     // Nächste Hochschule: eigener Marker + Luftlinie, unabhängig von Radius und Kategorie-Filter
@@ -511,8 +596,18 @@ $(document).ready(function () {
     return false;
   });
 
-  // Enter sendet ab (auch wenn die Datalist-Vorschläge offen sind)
+  // Enter sendet ab; Pfeil nach unten fokussiert den ersten Suchvorschlag.
   $("#plz-input, #landing-input").on("keydown", function (e) {
+    if (e.key === "ArrowDown") {
+      const first = $(this).closest("form").find(".search-suggestion").first();
+      if (first.length) {
+        e.preventDefault();
+        first.trigger("focus");
+      }
+    }
+    if (e.key === "Escape") {
+      $(this).closest("form").find(".search-suggestions").addClass("hidden");
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       $(this).closest("form").submit();
@@ -521,7 +616,36 @@ $(document).ready(function () {
 
   $("#plz-input, #landing-input").on("input", function () {
     const q = $.trim($(this).val());
-    if (q.length >= 2) suggest(q);
+    if (selectedLocation && q !== selectedLocation.label) selectedLocation = null;
+    suggest(q, this);
+  }).on("blur", function () {
+    const list = $(this).closest("form").find(".search-suggestions");
+    setTimeout(function () { list.addClass("hidden"); }, 120);
+  });
+
+  $(document).on("mousedown", ".search-suggestion", function (e) {
+    e.preventDefault();
+  });
+  $(document).on("click", ".search-suggestion", function () {
+    const location = $(this).data("location");
+    const form = $(this).closest("form");
+    const input = form.find('input[type="text"]').first();
+    if (!location.plz) {
+      setSelectedLocation(location);
+      setStatus("");
+      input.trigger("focus");
+      return;
+    }
+    setStatus("Lade Ort …", true);
+    $.getJSON("/api/plz/" + location.plz)
+      .done(function (resolved) {
+        setSelectedLocation(resolved);
+        setStatus("");
+        input.trigger("focus");
+      })
+      .fail(function (xhr) {
+        setStatus(xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : "Server nicht erreichbar");
+      });
   });
 
   // Hauptfelder (Schritt 2) geändert -> kompakte Anzeige nachziehen (+ neu rechnen, falls schon Resultat)

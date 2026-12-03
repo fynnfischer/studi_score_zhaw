@@ -19,9 +19,9 @@ Geführter Ablauf in 3 Schritten, jeder Schritt wird eingeblendet + per `animate
 
 | Schritt | Sektion | Inhalt | Weiter mit |
 |---|---|---|---|
-| 1 PLZ | `#landing` | grosse PLZ-Eingabe mittig (100 vh), Beispiel-PLZ | Submit → `GET /api/plz/<plz>` (prüft PLZ) |
+| 1 Ort | `#landing` | grosse Eingabe für PLZ, Ort oder Schweizer Adresse, Beispiel-PLZ | Submit → PLZ lokal auflösen oder `GET /api/geocode` |
 | 2 Prioritäten | `#prefs` | gleicher Stil: „Was ist dir wichtig?“, Umkreis-Slider, 7 Segmented Controls (6 Kategorien + Nähe Hochschule) | „Resultat anzeigen“ → `POST /api/score` |
-| 3 Resultat | `#dashboard` | kompakte Leiste (PLZ, Radius, Prioritäts-Chips), Score, KPIs, Karte, Charts | Änderungen → Neuberechnung ohne Scroll |
+| 3 Resultat | `#dashboard` | kompakte Leiste (PLZ / Adresse, Radius, Prioritäts-Chips), Score, KPIs, Karte, Charts | Änderungen → Neuberechnung ohne Scroll |
 
 Fehler (z. B. PLZ unbekannt) bleiben auf der Startseite (`#landing-status`), Schritt 2/3 bleiben versteckt.
 
@@ -48,9 +48,9 @@ Viel Weissraum: Sektionen 56–72 px Padding, Karte/Charts mit 72 px Abstand sta
 
 | Bereich | HTML-ID | Inhalt |
 |---|---|---|
-| Schritt 1 | `#landing-form`, `#landing-input` | PLZ prüfen → `goToPrefs()` |
+| Schritt 1 | `#landing-form`, `#landing-input` | PLZ, Ort oder Adresse auflösen → `goToPrefs()`; Vorschläge sind anklickbar oder per Pfeil-nach-unten/Enter auswählbar |
 | Schritt 2 | `#prefs`, `#radius`, `#questions`, `#show-result` | Fragen aus `/api/categories` generiert → `calculate(true)` |
-| Leiste | `#score-form`, `#radius-compact`, `#prio-chips` | Suchfeld `#plz-input` (sichtbar), `#plz` (hidden, wird gesendet), Lupe = Submit-Button; Enter sendet ab |
+| Leiste | `#score-form`, `#radius-compact`, `#prio-chips` | Suchfeld `#plz-input` (sichtbar); PLZ oder Adresskoordinaten als Hidden-Felder; Lupe = Submit-Button; Enter sendet ab |
 | Hero | `#score-value`, `#bar-fill` | Score, Rang, Verlaufsbalken rot→gelb→grün |
 | KPIs | `#kpi-total`, `#kpi-best`, `#kpi-worst`, `#kpi-uni` | Anzahl Orte, beste/schwächste Kategorie, nächste Hochschule (Distanz + Name, „auf Karte zeigen“ zoomt auf Zentrum + 🎓-Marker) |
 | Karte | `#map`, `#legend` | Leaflet + Filter-Chips |
@@ -84,7 +84,8 @@ flowchart TD
 | Funktion | Aufgabe |
 |---|---|
 | `buildQuestions()` | pro Score-Attribut (`attributes` aus `/api/categories`, 7 Stück) 3 Radio-Buttons `name="w_<key>"`, Default „mittel“ |
-| `resolvePlz(text, cb)` | `8400` / `8400 Winterthur` direkt, sonst erster Treffer aus `/api/search` |
+| `resolveLocation(text, cb)` | PLZ / Ort lokal auflösen, sonst Adresse über `/api/geocode` suchen |
+| `suggest(q, input)` | Nach kurzer Verzögerung lokale PLZ-/Orts- und geo.admin.ch-Adressvorschläge im Auswahlmenü anzeigen |
 | `calculate()` | `$.post(...).done(...).fail(...)`, Fehlermeldung aus `responseJSON.error` |
 | `renderScore(data)` | DOM-Updates mit jQuery, `radarChart.update()` |
 | `loadPois(data)` | Marker, Radius-Kreis (`L.circle`), Zentrum (`L.divIcon`), `fitBounds` |
@@ -116,5 +117,6 @@ erfüllt die Erwartung, innerhalb = Defizit.
 
 ## Sicherheit
 
-OSM-Strings (Namen, Websites) werden vor dem Einfügen ins DOM mit `esc()` escaped
-(`$("<div>").text(x).html()`) → kein XSS über OSM-Daten.
+Adressanfragen werden nach drei Zeichen mit kurzer Verzögerung serverseitig an geo.admin.ch (swisstopo) gesendet. OSM-Strings (Namen,
+Websites) und Geocoder-Ergebnisse werden vor dem Einfügen ins DOM mit `esc()` escaped
+(`$("<div>").text(x).html()`) → kein XSS über externe Daten.
