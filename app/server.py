@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import unicodedata
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -38,9 +39,20 @@ def error(message, status):
 def parse_radius(value):
     """Radius in km aus Request lesen und auf 0.5-km-Stufen zwischen 0.5 und 5 km runden."""
     try:
-        return scoring.snap_radius(float(value))
+        radius = float(value)
     except (TypeError, ValueError):
         return None
+    return scoring.snap_radius(radius) if math.isfinite(radius) else None
+
+
+def valid_coords(lat, lon):
+    return math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180
+
+
+def normalize(text):
+    """Für die Ortssuche: klein, ohne Akzente/Umlaute ("Zürich" -> "zurich")."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
 def location_doc(doc):
@@ -74,24 +86,31 @@ _ref_cache = {}
 
 
 def reference_data():
-    """Referenzwerte + Zählwerte aller PLZ (einmal laden, ändern sich nur beim Import)."""
+    """Referenzwerte + Zählwerte aller PLZ (einmal laden, ändern sich nur beim Import).
+
+    Erst vollständig in ein lokales dict laden, dann in den Cache übernehmen: bricht das Laden ab,
+    bleibt der Cache leer und der nächste Request versucht es erneut.
+    """
     if not _ref_cache:
         doc = meta.find_one({"_id": "refs"})
         if doc is None:
             return None
         if "hochschule_ref_km" not in doc:
             return None                               # Import vor "Nähe Hochschule" -> neu importieren
-        _ref_cache["refs"] = doc["refs"]              # Liste parallel zu RADII
-        _ref_cache["percentile"] = doc["percentile"]
-        _ref_cache["hochschule_ref_km"] = doc["hochschule_ref_km"]
-        # pro PLZ: Anzahl je Radius + Distanz zur nächsten Hochschule (km) -> Rang-Vergleich
-        _ref_cache["plz_data"] = [(d["counts"], d["hochschule"]["dist"] / 1000)
-                                  for d in plz.find({}, {"counts": 1, "hochschule.dist": 1})]
-        _ref_cache["hochschul_sites"] = []
+        loaded = {
+            "refs": doc["refs"],                      # Liste parallel zu RADII
+            "percentile": doc["percentile"],
+            "hochschule_ref_km": doc["hochschule_ref_km"],
+            # pro PLZ: Anzahl je Radius + Distanz zur nächsten Hochschule (km) -> Rang-Vergleich
+            "plz_data": [(d["counts"], d["hochschule"]["dist"] / 1000)
+                         for d in plz.find({}, {"counts": 1, "hochschule.dist": 1})],
+            "hochschul_sites": [],
+        }
         for candidate in amenities.find({"amenity": {"$in": hochschulen.CANDIDATE_AMENITIES}}):
             site = hochschulen.site(candidate)
             if site is not None:
-                _ref_cache["hochschul_sites"].append(site)
+                loaded["hochschul_sites"].append(site)
+        _ref_cache.update(loaded)
     return _ref_cache
 
 
@@ -120,7 +139,7 @@ def geocode_address(query):
             lat, lon = float(attrs["lat"]), float(attrs["lon"])
         except (KeyError, TypeError, ValueError):
             continue
-        if not math.isfinite(lat) or not math.isfinite(lon) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        if not valid_coords(lat, lon):
             continue
         label = re.sub(r"<[^>]*>", "", attrs["label"]).strip()
         label = html.unescape(label)
@@ -136,6 +155,14 @@ def db_error(e):
 
 
 # ---------- Routen ----------
+
+@app.errorhandler(404)
+def not_found(e):
+    # API-Clients erwarten JSON, nicht die HTML-Fehlerseite von Flask
+    if request.path.startswith("/api/"):
+        return error("Unbekannte API-Route", 404)
+    return e
+
 
 @app.route("/")
 def index():
@@ -161,16 +188,27 @@ def get_plz(code):
 
 @app.route("/api/search")
 def search_plz():
-    """Autocomplete: PLZ-Anfang oder Ortsname, max. 8 Treffer."""
+    """Autocomplete: PLZ-Anfang oder Ortsname, max. 8 Treffer.
+
+    Ortsname: exakte Treffer vor Präfix-Treffern ("Bern" -> 3004 Bern vor 1233 Bernex),
+    Gross-/Kleinschreibung und Umlaute egal ("zurich" findet Zürich).
+    """
     q = request.args.get("q", "").strip()
     if len(q) < 2:
         return {"results": []}
     if q.isdigit():
-        query = {"_id": {"$regex": "^" + q}}
+        cursor = plz.find({"_id": {"$regex": "^" + q}}, {"name": 1, "canton": 1}).sort("_id", 1).limit(8)
+        docs = list(cursor)
     else:
-        query = {"name": {"$regex": "^" + re.escape(q), "$options": "i"}}
-    cursor = plz.find(query, {"name": 1, "canton": 1}).sort("_id", 1).limit(8)
-    return {"results": [{"plz": d["_id"], "name": d["name"], "canton": d["canton"]} for d in cursor]}
+        # ~3'200 PLZ: in Python filtern, weil $regex weder Umlaute noch Akzente ignoriert
+        nq = normalize(q)
+        matches = []
+        for d in plz.find({}, {"name": 1, "canton": 1}):
+            name = normalize(d["name"])
+            if name.startswith(nq):
+                matches.append((name != nq, d["_id"], d))
+        docs = [d for _, _, d in sorted(matches, key=lambda m: m[:2])[:8]]
+    return {"results": [{"plz": d["_id"], "name": d["name"], "canton": d["canton"]} for d in docs]}
 
 
 @app.route("/api/geocode")
@@ -217,8 +255,7 @@ def post_score():
             lon = float(request.form["center_lon"])
         except (KeyError, TypeError, ValueError):
             return error("Bitte eine PLZ oder bekannte Adresse eingeben", 400)
-        if (not math.isfinite(lat) or not math.isfinite(lon)
-                or not -90 <= lat <= 90 or not -180 <= lon <= 180):
+        if not valid_coords(lat, lon):
             return error("Ungültige Adresse", 400)
         label = (request.form.get("location_label") or "").strip()
         if not label:
@@ -276,6 +313,8 @@ def get_pois():
         lon = float(request.args["lon"])
     except (KeyError, ValueError):
         return error("lat und lon sind Pflicht", 400)
+    if not valid_coords(lat, lon):
+        return error("Ungültige Koordinaten", 400)
     radius = parse_radius(request.args.get("radius", 1.5))
     if radius is None:
         return error("Ungültiger Radius", 400)

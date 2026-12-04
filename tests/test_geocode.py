@@ -1,8 +1,13 @@
 import io
 import json
+import sys
 import unittest
+from pathlib import Path
 from urllib.error import URLError
 from unittest.mock import patch
+
+# app/ importierbar machen, damit die Tests ohne PYTHONPATH laufen
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 
 import server
 from categories import CATEGORY_KEYS

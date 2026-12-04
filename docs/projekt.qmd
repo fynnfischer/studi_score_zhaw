@@ -15,8 +15,8 @@ Minimum: Server liest POIs aus DB → Client zeigt Karte + Chart. Mehr Features 
 | 4 | Idee, Kategorien, Score-Konzept | ✔ LNW1 08.10.2026 |
 | 5–6 | Datensatz prüfen (EDA), MongoDB-Import, Flask-API | ✔ |
 | 7–8 | Frontend: PLZ-Suche, Karte, Charts | ✔ |
-| 9–12 | Score verfeinern, Erweiterungen, Produktvideo | in Arbeit |
-| 13–14 | Abgabe + Schlusspräsentation | offen |
+| 9–12 | Score verfeinern, Erweiterungen (Nähe Hochschule, Adresssuche, Statistik-Chart), Review + Bugfixes | ✔ |
+| 13–14 | Abgabe Source + Doku (12.12.), Produktvideo (17.12.), Schlusspräsentation | in Arbeit |
 
 Vorgehen: Scrum-light, 2-Wochen-Sprints, Jour Fixe pro Woche (Review / Status / Outlook).
 
@@ -48,6 +48,6 @@ Gemäss ZHAW-Merkblatt „Verwendung von generativer KI in Arbeiten“.
 
 | KI-System | Verwendungszweck |
 |---|---|
-| Claude (Anthropic) via Claude Code | Code-Generierung (Importer, Flask-API, Frontend), Strukturierung und Entwurf dieser Dokumentation, Kalibrierung Score (Analyse-Skripte) |
+| Claude (Anthropic) via Claude Code | Code-Generierung (Importer, Flask-API, Frontend), Strukturierung und Entwurf dieser Dokumentation, Kalibrierung Score (Analyse-Skripte), Abgleich mit den Modulanforderungen, Code-Review, Fehlerbehebung und Tests |
 
 Alle generierten Inhalte wurden vom Team geprüft, getestet und angepasst.

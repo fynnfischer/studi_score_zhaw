@@ -1,7 +1,7 @@
 """Importer: osm-output.json (Kurs-Datensatz) -> MongoDB osm.amenities
 
 Aufruf:
-    uv run python app/import_osm.py [data/osm-output.zip | data/osm-output.json]
+    uv run python app/import_osm.py [data/osm-output-json.zip | data/osm-output.zip | data/osm-output.json]
 
 - Liest das Kursformat {"nodes": [{"id": "..", "lat": "..", "lon": "..", "amenity": .., ...}]}
   (direkt aus dem ZIP oder entpackt). Das Overpass-Format {"elements": [...]} geht auch.
@@ -17,7 +17,9 @@ from pathlib import Path
 from categories import AMENITY_TO_CATEGORY
 from db import amenities
 
-DEFAULT_FILE = Path(__file__).resolve().parents[1] / "data" / "osm-output.zip"
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+# Moodle-Download heisst osm-output-json.zip; umbenannt oder entpackt geht auch. Erster vorhandener gewinnt.
+DEFAULT_FILES = [DATA_DIR / "osm-output-json.zip", DATA_DIR / "osm-output.zip", DATA_DIR / "osm-output.json"]
 
 # Tags, die wir zusätzlich speichern (fürs Popup auf der Karte). Kursformat ohne "addr:"-Präfix.
 # operator, contact:website, name:de: für die Zuordnung zur Hochschule (hochschulen.py)
@@ -68,7 +70,12 @@ def to_document(node):
 
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_FILE
+    if len(sys.argv) > 1:
+        path = sys.argv[1]
+    else:
+        path = next((p for p in DEFAULT_FILES if p.exists()), None)
+        if path is None:
+            raise SystemExit("Kurs-Datensatz fehlt -> osm-output-json.zip (Moodle SW 1) nach data/ kopieren")
     nodes = load_nodes(path)
     docs = [d for d in map(to_document, nodes) if d is not None]
     print(f"{len(nodes):,} Nodes gelesen, {len(docs):,} relevant")

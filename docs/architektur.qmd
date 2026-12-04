@@ -59,7 +59,7 @@ sequenceDiagram
   B->>F: GET /api/pois?lat&lon&radius
   F->>M: amenities.find($geoWithin)
   F-->>B: {count, pois[]}
-  B->>B: Hero, KPIs, Radar, Karte, Liste rendern
+  B->>B: Hero, KPIs, Radar, Balken, Karte, Liste rendern
 ```
 
 Abbildung 2: Pro Berechnung zwei Requests. `/api/score` liefert nur Zahlen (klein, schnell),

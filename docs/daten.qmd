@@ -6,7 +6,7 @@ title: "Daten"
 
 | Quelle | Datei | Inhalt | Lizenz |
 |---|---|---|---|
-| OSM-Export DS.PM3 (Moodle SW 1) | `data/osm-output.zip` (52 MB entpackt) | 314'567 amenity-Nodes CH | ODbL |
+| OSM-Export DS.PM3 (Moodle SW 1) | `data/osm-output-json.zip` (52 MB entpackt) | 314'567 amenity-Nodes CH | ODbL |
 | swisstopo Amtliches Ortschaftenverzeichnis | `data/ortschaftenverzeichnis_plz_4326.csv.zip` | 5'717 Zeilen, PLZ4 + Ort + Kanton + WGS84-Punkt | OGD swisstopo |
 
 Kursformat OSM (flach, Werte als String, `addr:`-Präfix entfernt):
@@ -41,7 +41,7 @@ Kategorien sind sehr ungleich gross (Essen 54 %, Lernen 3 %) → Normierung **pr
 ```{mermaid}
 %%| fig-cap: "Abbildung 3: Import-Pipeline"
 flowchart TD
-  Z[osm-output.zip] -->|load_nodes| N[314'567 Nodes]
+  Z[osm-output-json.zip] -->|load_nodes| N[314'567 Nodes]
   N -->|to_document: Filter amenity ∈ Kategorien,<br/>lat/lon → float, GeoJSON| A[(amenities<br/>41'426 Docs)]
   A -->|create_index 2dsphere| A
   O[swisstopo CSV] -->|1 Zeile pro PLZ<br/>max. Adressanteil| P1[3'190 PLZ]

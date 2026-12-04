@@ -11,15 +11,16 @@ Karte mit allen passenden OSM-Orten, Aufschlüsselung des Scores.
 | # | Feature | Umsetzung |
 |---|---|---|
 | F0 | Geführter Ablauf: PLZ → Prioritäten → Resultat (je eigene Seite, Auto-Scroll) | `#landing`, `#prefs`, `#dashboard`, jQuery `animate` |
-| F1 | PLZ-, Orts- oder Adresssuche mit auswählbaren Vorschlägen | `GET /api/search`, `GET /api/geocode`, benutzerdefiniertes Auswahlmenü |
+| F1 | PLZ-, Orts- oder Adresssuche mit auswählbaren Vorschlägen (exakte Ortsnamen zuerst, Umlaute egal) | `GET /api/search`, `GET /api/geocode`, benutzerdefiniertes Auswahlmenü |
 | F2 | Radius 0.5–5 km (Slider, 0.5er-Schritte) | `<input type="range">` |
-| F3 | 6 Fragen „nicht wichtig / mittel / wichtig“ | Radio-Buttons als Segmented Control |
+| F3 | 7 Fragen „nicht wichtig / mittel / wichtig“ (6 Kategorien + Nähe Hochschule) | Radio-Buttons als Segmented Control |
 | F4 | StudiScore 0–100 + Rang vs. alle CH-PLZ | `POST /api/score`, [Score](score.qmd) |
 | F5 | Karte: Zentrum, Radius, alle POIs farbig, Tooltip bei Hover, Filter pro Kategorie | Leaflet, `GET /api/pois` |
 | F6 | Radar-Chart Teilscore vs. Priorität | Chart.js `type: 'radar'` |
 | F7 | Aufschlüsselung: Anzahl, Teilscore, Gewicht, Beitrag | jQuery DOM |
 | F8 | Nächste Orte (Distanz) | sortiert nach `dist` |
 | F9 | Im Resultat: PLZ, Radius, Prioritäten kompakt änderbar, Live-Neuberechnung | Prioritäts-Chips, jQuery `change` + Debounce |
+| F10 | Statistik: Anzahl Orte pro Kategorie im Umkreis vs. Referenz der bestversorgten CH-PLZ | Chart.js `type: 'bar'` (horizontal) |
 
 ## Stack
 

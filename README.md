@@ -20,18 +20,21 @@ brew install mongodb-community
 brew services start mongodb-community
 
 # Python-Abhängigkeiten
-uv sync
+uv sync                                    # ohne uv: pip install -r requirements.txt, dann "python" statt "uv run python"
 
 # Daten importieren (einmalig, wenige Sekunden)
-#   data/osm-output.zip = Kurs-Datensatz (Moodle SW 1) nach data/ kopieren
+#   osm-output-json.zip = Kurs-Datensatz (Moodle SW 1) unverändert nach data/ kopieren
 uv run python app/import_osm.py            # -> osm.amenities
-uv run python app/import_plz.py            # -> osm.plz, osm.meta (lädt swisstopo-CSV, nächste Hochschule je PLZ)
+uv run python app/import_plz.py            # -> osm.plz, osm.meta (lädt swisstopo-CSV, nächste Hochschule je PLZ; braucht Internet)
 
 # Server starten
 uv run python app/server.py                # http://127.0.0.1:5000/  (anderer Port: PORT=5001 ...)
 ```
 
-Selbsttest Score-Logik: `uv run python app/scoring.py` · Hochschul-Zuordnung: `uv run python app/hochschulen.py`
+Nach einem neuen Import den Server neu starten (Referenzwerte werden beim ersten Request gecacht).
+
+Tests: `uv run python -m unittest discover -s tests` · Selbsttest Score-Logik: `uv run python app/scoring.py` ·
+Hochschul-Zuordnung: `uv run python app/hochschulen.py`
 
 ## Struktur
 

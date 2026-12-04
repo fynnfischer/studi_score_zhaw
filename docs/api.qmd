@@ -21,8 +21,9 @@ Root-Element immer ein Objekt (Flask `return dict`).
 
 | Status | Wann | Body |
 |---|---|---|
-| 400 | ungültige PLZ / Adresse / fehlende Parameter | JSON mit einer `error`-Meldung |
+| 400 | ungültige PLZ / Adresse / Koordinaten / Radius, fehlende Parameter | JSON mit einer `error`-Meldung |
 | 404 | PLZ nicht im Ortschaftenverzeichnis | `{"error": "PLZ 9999 nicht gefunden"}` |
+| 404 | unbekannte Route unter `/api/` | `{"error": "Unbekannte API-Route"}` (JSON statt HTML-Fehlerseite) |
 | 502 | geo.admin.ch nicht erreichbar | `{"error": "Adresssuche momentan nicht verfügbar"}` |
 | 503 | MongoDB nicht erreichbar (`PyMongoError`) | `{"error": "Datenbank nicht erreichbar (läuft mongod?)"}` |
 | 503 | `osm.meta` leer oder ohne Hochschul-Daten (PLZ-Import fehlt / veraltet) | `{"error": "Referenzwerte fehlen -> app/import_plz.py ausführen"}` |
@@ -55,7 +56,12 @@ Root-Element immer ein Objekt (Flask `return dict`).
 
 | Param | Typ | Beschreibung |
 |---|---|---|
-| `q` | string, ≥ 2 Zeichen | nur Ziffern → PLZ-Präfix, sonst Ortsname-Präfix (case-insensitive) |
+| `q` | string, ≥ 2 Zeichen | nur Ziffern → PLZ-Präfix, sonst Ortsname-Präfix |
+
+Ortsnamen: Gross-/Kleinschreibung, Umlaute und Akzente werden ignoriert (`zurich` findet Zürich,
+`geneve` findet Genève). Exakte Treffer kommen vor Präfix-Treffern, danach nach PLZ sortiert
+(`Bern` → 3004 Bern vor 1233 Bernex). Gefiltert wird in Python über alle ~3'200 PLZ, weil `$regex`
+Umlaute nicht gleichsetzt.
 
 ```bash
 curl "http://127.0.0.1:5000/api/search?q=Winter"
@@ -155,7 +161,7 @@ curl -X POST http://127.0.0.1:5000/api/score \
 
 | Param | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
-| `lat`, `lon` | float | ✔ | Zentrum |
+| `lat`, `lon` | float | ✔ | Zentrum (endlich, −90..90 / −180..180, sonst 400) |
 | `radius` | float km | | Default 1.5 |
 | `categories` | `key,key,...` | | Filter, z. B. `lernen,nachtleben` |
 

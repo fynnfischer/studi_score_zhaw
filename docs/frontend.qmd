@@ -38,7 +38,8 @@ Kompakte Leiste im Resultat: Prioritäts-Chip anklicken wechselt nicht wichtig �
 │ 8400 Winterthur                                                │
 │ Orte im Umkreis │ Stärkste │ Schwächste │ Nächste Hochschule   │
 │ Karte (Leaflet) + Legende │ Radar (Chart.js)                   │
-│ So entsteht der Score     │ In deiner Nähe                     │
+│ Orte pro Kategorie (Bar)  │ In deiner Nähe                     │
+│ So entsteht der Score                                          │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -55,6 +56,7 @@ Viel Weissraum: Sektionen 56–72 px Padding, Karte/Charts mit 72 px Abstand sta
 | KPIs | `#kpi-total`, `#kpi-best`, `#kpi-worst`, `#kpi-uni` | Anzahl Orte, beste/schwächste Kategorie, nächste Hochschule (Distanz + Name, „auf Karte zeigen“ zoomt auf Zentrum + 🎓-Marker) |
 | Karte | `#map`, `#legend` | Leaflet + Filter-Chips |
 | Radar | `#radar` | Chart.js |
+| Statistik | `#counts` | Chart.js Balken: Anzahl Orte pro Kategorie vs. Referenz |
 | Aufschlüsselung | `#breakdown-rows` | Kopfzeile Kategorie/Prio/Score/Punkte, Zeile je Attribut (Kategorien: „N Orte“, Nähe Hochschule: „x km entfernt“) + Total |
 | Nähe | `#nearest` | 9 nächste benannte Orte (sichtbare Kategorien) |
 
@@ -72,10 +74,10 @@ flowchart TD
   R["$(document).ready"] --> C["$.getJSON /api/categories"]
   C --> Q[buildQuestions + buildLegend]
   C --> M[initMap: L.map + OSM-Tiles]
-  C --> K[initChart: new Chart radar]
+  C --> K[initChart: new Chart radar + initCountChart: bar]
   S[submit / change Radius, Fragen] --> P[resolvePlz: Ziffern oder /api/search]
   P --> X["$.post /api/score, serialize()"]
-  X --> RS[renderScore: Hero, KPIs, Radar, Tabelle]
+  X --> RS[renderScore: Hero, KPIs, Radar, Balken, Tabelle]
   X --> LP["$.getJSON /api/pois"]
   LP --> MK[circleMarker je POI in layerGroup je Kategorie]
   MK --> V[updateLayerVisibility + renderNearest]
@@ -86,12 +88,15 @@ flowchart TD
 | `buildQuestions()` | pro Score-Attribut (`attributes` aus `/api/categories`, 7 Stück) 3 Radio-Buttons `name="w_<key>"`, Default „mittel“ |
 | `resolveLocation(text, cb)` | PLZ / Ort lokal auflösen, sonst Adresse über `/api/geocode` suchen |
 | `suggest(q, input)` | Nach kurzer Verzögerung lokale PLZ-/Orts- und geo.admin.ch-Adressvorschläge im Auswahlmenü anzeigen |
-| `calculate()` | `$.post(...).done(...).fail(...)`, Fehlermeldung aus `responseJSON.error` |
+| `calculate()` | `$.post(...).done(...).fail(...)`, Fehlermeldung aus `responseJSON.error`; Sequenzzähler `scoreSequence` → nur die Antwort auf die letzte Berechnung wird angezeigt |
 | `renderScore(data)` | DOM-Updates mit jQuery, `radarChart.update()` |
-| `loadPois(data)` | Marker, Radius-Kreis (`L.circle`), Zentrum (`L.divIcon`), `fitBounds` |
+| `loadPois(data)` | Marker, Radius-Kreis (`L.circle`), Zentrum (`L.divIcon`), `fitBounds`; eigener Zähler `poiSequence`, Fehlermeldung bei `.fail()` |
+| `appReady()` | verhindert Klicks, bevor `/api/categories` geladen und Karte/Charts aufgebaut sind |
+| `safeUrl(url)` | OSM-Website-Tag → Link: fehlendes `https://` ergänzen, nur `http(s)` zulassen |
 | `updateLayerVisibility()` | Kategorien ein/aus (Chip-Klick); „nicht wichtig“ startet ausgeblendet |
 
 Nach der ersten Berechnung lösen Änderungen an Slider/Fragen automatisch neu aus (250 ms Debounce).
+Wird der Ort in Schritt 1 nach dem Weiterklicken noch geändert, übernimmt „Resultat anzeigen“ die neue Eingabe.
 
 ## Karte (Leaflet)
 
@@ -115,8 +120,20 @@ Nach der ersten Berechnung lösen Änderungen an Slider/Fragen automatisch neu a
 Achse `r`: `min 0, max 100`. Interpretation: Teilscore-Fläche ausserhalb der Prioritäts-Linie = Ort
 erfüllt die Erwartung, innerhalb = Defizit.
 
+## Balkendiagramm (Chart.js)
+
+Statistik der Amenities im Umkreis (Kursthema „Statistics for Amenities“), horizontal (`indexAxis: 'y'`):
+
+| Dataset | Daten | Stil |
+|---|---|---|
+| Orte im Umkreis | `categories[].count` (nur `kind: anzahl`, 6 Kategorien) | Kategoriefarbe |
+| Referenz (Top 1 % der CH-PLZ) | `categories[].ref` = P99 beim gleichen Radius | grau |
+
+Zeigt, wie nah ein Ort pro Kategorie an den bestversorgten PLZ ist – erreicht der Balken die Referenz, gibt es 100 Teilscore-Punkte.
+
 ## Sicherheit
 
 Adressanfragen werden nach drei Zeichen mit kurzer Verzögerung serverseitig an geo.admin.ch (swisstopo) gesendet. OSM-Strings (Namen,
 Websites) und Geocoder-Ergebnisse werden vor dem Einfügen ins DOM mit `esc()` escaped
-(`$("<div>").text(x).html()`) → kein XSS über externe Daten.
+(`$("<div>").text(x).html()`) → kein XSS über externe Daten. Website-Links laufen zusätzlich über
+`safeUrl()` (nur `http(s)`, `rel="noopener"`), damit z. B. ein OSM-Wert `javascript:…` nie klickbar wird.

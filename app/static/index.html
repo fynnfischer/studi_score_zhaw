@@ -136,14 +136,14 @@
       </div>
     </section>
 
-    <!-- Aufschlüsselung + nächste Orte -->
+    <!-- Statistik Anzahl Orte + nächste Orte -->
     <section class="grid">
-      <div class="card wide" id="breakdown">
+      <div class="card wide">
         <div class="section-head">
-          <h2>So entsteht der Score</h2>
-          <span class="muted small" id="formula">Score = Σ(Gewicht × Teilscore) / Σ Gewicht</span>
+          <h2>Orte pro Kategorie</h2>
+          <span class="muted small">im Umkreis, verglichen mit den bestversorgten CH-PLZ</span>
         </div>
-        <div id="breakdown-rows" class="rows"><p class="muted">Noch keine Berechnung.</p></div>
+        <div class="chart-box"><canvas id="counts"></canvas></div>
       </div>
       <div class="card">
         <div class="section-head">
@@ -151,6 +151,17 @@
           <span class="muted small">nächste Orte</span>
         </div>
         <ul id="nearest" class="nearest"><li class="muted">–</li></ul>
+      </div>
+    </section>
+
+    <!-- Aufschlüsselung -->
+    <section class="grid">
+      <div class="card wide" id="breakdown">
+        <div class="section-head">
+          <h2>So entsteht der Score</h2>
+          <span class="muted small" id="formula">Score = Σ(Gewicht × Teilscore) / Σ Gewicht</span>
+        </div>
+        <div id="breakdown-rows" class="rows"><p class="muted">Noch keine Berechnung.</p></div>
       </div>
     </section>
 

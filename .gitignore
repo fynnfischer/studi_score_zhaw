@@ -14,5 +14,9 @@ docs/.quarto/
 
 # interne Notizen
 claude_stuff/
+claude/
+
+# Vorlesungsunterlagen (nicht Teil der Abgabe)
+unterlagen_vorlesung/
 
 .DS_Store

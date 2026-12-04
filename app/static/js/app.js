@@ -15,7 +15,7 @@ const LEVELS = ["nicht wichtig", "mittel", "wichtig"];
 let categories = [];      // aus /api/categories: 6 POI-Kategorien (Karte, Legende)
 let attributes = [];      // alle 7 Score-Attribute = Kategorien + Nähe Hochschule (Fragen, Chips, Radar)
 let catByKey = {};
-let map, radarChart;
+let map, radarChart, countChart;
 let centerMarker = null, radiusCircle = null, uniMarker = null, uniLine = null;
 const UNI_COLOR = "#8a6a43";   // Farbe des Attributs "Nähe Hochschule" (categories.py)
 let layers = {};          // Kategorie -> L.layerGroup
@@ -28,11 +28,31 @@ let suggestTimer = null;
 let suggestSequence = 0;
 let suggestLocalRequest = null;
 let suggestAddressRequest = null;
+let scoreSequence = 0;    // nur die Antwort auf die letzte Berechnung anzeigen (schnelles Klicken)
+let poiSequence = 0;
 
 // ---------- Hilfsfunktionen ----------
 
 function esc(text) {
   return $("<div>").text(text == null ? "" : text).html();
+}
+
+// OSM-Website-Tag -> sicherer Link: fehlendes Schema ergänzen, nur http(s) zulassen
+function safeUrl(url) {
+  url = $.trim(url || "");
+  if (!url) return null;
+  if (/^https?:\/\//i.test(url)) return url;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return null;   // javascript:, mailto: usw.
+  return "https://" + url;
+}
+
+function websiteLink(url) {
+  const href = safeUrl(url);
+  return href ? '<br><a href="' + esc(href) + '" target="_blank" rel="noopener">Website</a>' : "";
+}
+
+function apiError(xhr, fallback) {
+  return xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : fallback;
 }
 
 function formatDist(m) {
@@ -198,6 +218,47 @@ function initChart() {
   });
 }
 
+// Balkendiagramm: Anzahl Orte pro Kategorie im Umkreis vs. Referenz (P99 aller CH-PLZ, gleicher Radius)
+function initCountChart() {
+  const ctx = document.getElementById("counts").getContext("2d");
+  countChart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: categories.map(function (c) { return c.label; }),
+      datasets: [{
+        label: "Orte im Umkreis",
+        data: categories.map(function () { return 0; }),
+        backgroundColor: categories.map(function (c) { return c.color; }),
+        borderRadius: 6
+      }, {
+        label: "Referenz (Top 1 % der CH-PLZ)",
+        data: categories.map(function () { return 0; }),
+        backgroundColor: "rgba(22, 23, 29, 0.12)",
+        borderRadius: 6
+      }]
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { beginAtZero: true, ticks: { precision: 0, font: { family: "Inter" } } },
+        y: { ticks: { font: { size: 13, family: "Inter" } } }
+      },
+      plugins: {
+        legend: { position: "bottom", labels: { boxWidth: 12, font: { family: "Inter" } } },
+        tooltip: {
+          callbacks: {
+            label: function (item) {
+              return item.dataset.label + ": " + Math.round(item.raw).toLocaleString("de-CH");
+            }
+          }
+        }
+      }
+    }
+  });
+}
+
 // ---------- Orts- und Adresssuche ----------
 
 function addSuggestion(list, label, detail, location) {
@@ -260,7 +321,7 @@ function geocodeAddress(text, callback) {
       }
     })
     .fail(function (xhr) {
-      setStatus(xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : "Adresssuche nicht erreichbar");
+      setStatus(apiError(xhr, "Adresssuche nicht erreichbar"));
     });
 }
 
@@ -279,7 +340,7 @@ function resolveLocation(text, callback) {
         if (xhr.status === 404 && postalCode[2]) {
           geocodeAddress(text, callback);
         } else {
-          setStatus(xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : "Server nicht erreichbar");
+          setStatus(apiError(xhr, "Server nicht erreichbar"));
         }
       });
     return;
@@ -299,7 +360,7 @@ function resolveLocation(text, callback) {
       $.getJSON("/api/plz/" + json.results[0].plz)
         .done(callback)
         .fail(function (xhr) {
-          setStatus(xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : "Server nicht erreichbar");
+          setStatus(apiError(xhr, "Server nicht erreichbar"));
         });
     })
     .fail(function () {
@@ -315,7 +376,15 @@ function scrollToEl(selector) {
 }
 
 // Schritt 1 -> 2: PLZ prüfen, dann Prioritäten-Seite einblenden
+// Fragen, Karte und Charts entstehen erst nach /api/categories
+function appReady() {
+  if (radarChart) return true;
+  setStatus("App lädt noch …", true);
+  return false;
+}
+
 function goToPrefs() {
+  if (!appReady()) return;
   const text = $.trim($("#landing-input").val());
   if (!text) {
     setStatus("Bitte PLZ, Ort oder Adresse eingeben");
@@ -336,21 +405,26 @@ function showDashboard(scroll) {
     $("#dashboard").removeClass("hidden");
     map.invalidateSize();
     radarChart.resize();
+    countChart.resize();
   }
   if (scroll) scrollToEl("#dashboard");
 }
 
 function calculate(scroll) {
+  if (!appReady()) return;
   const text = $.trim($("#plz-input").val());
   if (!text) {
     setStatus("Bitte PLZ, Ort oder Adresse eingeben");
     return;
   }
+  const sequence = ++scoreSequence;
   resolveLocation(text, function (loc) {
+    if (sequence !== scoreSequence) return;
     setSelectedLocation(loc);
     setStatus("Berechne …", true);
     $.post("/api/score", $("#score-form").serialize())
       .done(function (data) {
+        if (sequence !== scoreSequence) return;   // inzwischen neu berechnet -> veraltet
         setStatus("");
         lastResult = data;
         showDashboard(scroll);
@@ -358,8 +432,8 @@ function calculate(scroll) {
         loadPois(data);
       })
       .fail(function (xhr) {
-        const msg = xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : "Server nicht erreichbar";
-        setStatus(msg);
+        if (sequence !== scoreSequence) return;
+        setStatus(apiError(xhr, "Server nicht erreichbar"));
       });
   });
 }
@@ -410,6 +484,12 @@ function renderScore(data) {
   radarChart.data.datasets[1].data = data.categories.map(function (c) { return c.weight * 50; });
   radarChart.update();
 
+  // Balkendiagramm: nur POI-Kategorien (Nähe Hochschule ist eine Distanz, keine Anzahl)
+  const counted = data.categories.filter(function (c) { return c.kind === "anzahl"; });
+  countChart.data.datasets[0].data = counted.map(function (c) { return c.count; });
+  countChart.data.datasets[1].data = counted.map(function (c) { return c.ref; });
+  countChart.update();
+
   // Aufschlüsselung
   const rows = $("#breakdown-rows").empty();
   rows.append('<div class="rows-head"><span class="h-icon"></span><span class="h-name">Kategorie</span>' +
@@ -441,7 +521,9 @@ function loadPois(data) {
   // Kategorien, die "nicht wichtig" sind, starten ausgeblendet
   data.categories.forEach(function (c) { hidden[c.key] = c.level === 0; });
 
-  $.getJSON("/api/pois", { lat: loc.lat, lon: loc.lon, radius: data.radius }, function (json) {
+  const sequence = ++poiSequence;
+  $.getJSON("/api/pois", { lat: loc.lat, lon: loc.lon, radius: data.radius }).done(function (json) {
+    if (sequence !== poiSequence) return;   // Antwort zu einer älteren Berechnung
     lastPois = json.pois;
     categories.forEach(function (c) { layers[c.key].clearLayers(); });
 
@@ -451,7 +533,7 @@ function loadPois(data) {
         AMENITY_LABELS[p.amenity] + " · " + c.label + "<br>" + formatDist(p.dist) + " vom Zentrum";
       if (p.street) popup += "<br>" + esc(p.street);
       if (p.opening_hours) popup += "<br>🕑 " + esc(p.opening_hours);
-      if (p.website) popup += '<br><a href="' + esc(p.website) + '" target="_blank">Website</a>';
+      popup += websiteLink(p.website);
       L.circleMarker([p.lat, p.lon], {
         radius: 6, color: "#fff", weight: 1.5, fillColor: c.color, fillOpacity: 0.9
       })
@@ -499,7 +581,7 @@ function loadPois(data) {
         popup += "<br>Standort: " + esc(uni.standort) + " (" + AMENITY_LABELS[uni.amenity] + ")";
       }
       if (uni.street) popup += "<br>" + esc(uni.street);
-      if (uni.website) popup += '<br><a href="' + esc(uni.website) + '" target="_blank">Website</a>';
+      popup += websiteLink(uni.website);
       uniMarker = L.marker([uni.lat, uni.lon], {
         icon: L.divIcon({ className: "", html: '<div class="uni-marker">🎓</div>', iconSize: [28, 28] }),
         zIndexOffset: 1000
@@ -516,6 +598,9 @@ function loadPois(data) {
     }
 
     updateLayerVisibility();
+  }).fail(function (xhr) {
+    if (sequence !== poiSequence) return;
+    setStatus(apiError(xhr, "Orte für die Karte konnten nicht geladen werden"));
   });
 }
 
@@ -566,6 +651,8 @@ $(document).ready(function () {
     buildLegend();
     initMap();
     initChart();
+    initCountChart();
+    setStatus("");
   }).fail(function () {
     setStatus("Server nicht erreichbar");
   });
@@ -587,7 +674,9 @@ $(document).ready(function () {
   });
 
   // Schritt 2 -> 3
+  // Ort aus Schritt 1 übernehmen, falls er dort nach dem Weiterklicken noch geändert wurde
   $("#show-result").click(function () {
+    $("#plz-input").val($("#landing-input").val());
     calculate(true);
   });
 
@@ -644,7 +733,7 @@ $(document).ready(function () {
         input.trigger("focus");
       })
       .fail(function (xhr) {
-        setStatus(xhr.responseJSON && xhr.responseJSON.error ? xhr.responseJSON.error : "Server nicht erreichbar");
+        setStatus(apiError(xhr, "Server nicht erreichbar"));
       });
   });
 

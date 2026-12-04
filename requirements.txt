@@ -1,0 +1,3 @@
+# Für Setup ohne uv: pip install -r requirements.txt (gleiche Versionen wie uv.lock)
+flask==3.1.3
+pymongo==4.19.0
