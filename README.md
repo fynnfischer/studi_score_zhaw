@@ -50,7 +50,16 @@ app/
   static/          Frontend (index.html, css/, js/)
 data/              Rohdaten (nicht im Git)
 docs/              Quarto-Website (Doku)
+bericht/           Projektdokumentation LNW2 (Typst + PDF)
 mongod.conf        MongoDB-Config-Vorlage
+```
+
+## Projektdokumentation (LNW2)
+
+`bericht/projektdokumentation.typ` (Typst, Layout nach Kursvorlage) → PDF:
+
+```bash
+typst compile bericht/projektdokumentation.typ bericht/T3_LNW2_Birrer_Fischer_Sallahaj.pdf
 ```
 
 ## Doku
