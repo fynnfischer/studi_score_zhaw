@@ -12,6 +12,7 @@ Root-Element immer ein Objekt (Flask `return dict`).
 | GET | `/` | Frontend (`static/index.html`) |
 | GET | `/api/categories` | Kategorien + Score-Attribute, Fragen, Farben, Radius-Range |
 | GET | `/api/search?q=` | Autocomplete PLZ / Ortsname |
+| GET | `/api/geocode?q=` | Schweizer Adresse via geo.admin.ch auflösen |
 | GET | `/api/plz/<plz>` | Zentrum einer PLZ |
 | POST | `/api/score` | Score + Aufschlüsselung |
 | GET | `/api/pois` | POIs im Umkreis |
@@ -20,8 +21,9 @@ Root-Element immer ein Objekt (Flask `return dict`).
 
 | Status | Wann | Body |
 |---|---|---|
-| 400 | ungültige PLZ / fehlende Parameter | `{"error": "Bitte eine 4-stellige PLZ eingeben"}` |
+| 400 | ungültige PLZ / Adresse / fehlende Parameter | JSON mit einer `error`-Meldung |
 | 404 | PLZ nicht im Ortschaftenverzeichnis | `{"error": "PLZ 9999 nicht gefunden"}` |
+| 502 | geo.admin.ch nicht erreichbar | `{"error": "Adresssuche momentan nicht verfügbar"}` |
 | 503 | MongoDB nicht erreichbar (`PyMongoError`) | `{"error": "Datenbank nicht erreichbar (läuft mongod?)"}` |
 | 503 | `osm.meta` leer oder ohne Hochschul-Daten (PLZ-Import fehlt / veraltet) | `{"error": "Referenzwerte fehlen -> app/import_plz.py ausführen"}` |
 
@@ -62,10 +64,33 @@ curl "http://127.0.0.1:5000/api/search?q=Winter"
 {"results": [{"plz": "8400", "name": "Winterthur", "canton": "ZH"}, "... max. 8"]}
 ```
 
+## GET /api/geocode
+
+Sucht Schweizer Adressen beim Geodienst geo.admin.ch / swisstopo. Die Oberfläche sendet nach
+mindestens drei Zeichen eine verzögerte Autocomplete-Anfrage; der Browser fragt geo.admin.ch nicht direkt an.
+
+| Param | Typ | Beschreibung |
+|---|---|---|
+| `q` | string, ≥ 3 Zeichen | Adresse, Strasse oder Ort |
+
+```bash
+curl --get --data-urlencode "q=Bahnhofstrasse 1 Zürich" \
+  "http://127.0.0.1:5000/api/geocode"
+```
+```json
+{"results": [{"label": "Bahnhofstrasse 1 8001 Zürich", "name": "Bahnhofstrasse 1 8001 Zürich",
+              "lat": 47.3673, "lon": 8.5399, "source": "geo.admin.ch"}]}
+```
+
+Die Oberfläche verwendet den bestplatzierten Treffer. geo.admin.ch kann die Suche nicht auf
+Hausnummern einschränken, wenn nur eine Strasse eingegeben wird; für eindeutige Treffer daher
+Strasse und Ort eingeben.
+
 ## GET /api/plz/&lt;plz&gt;
 
 ```json
-{"plz": "8400", "name": "Winterthur", "gemeinde": "Winterthur", "canton": "ZH",
+{"plz": "8400", "name": "Winterthur", "label": "8400 Winterthur",
+ "gemeinde": "Winterthur", "canton": "ZH",
  "lat": 47.4993, "lon": 8.7264, "center_source": "osm"}
 ```
 
@@ -75,7 +100,9 @@ Form-Daten (`application/x-www-form-urlencoded`, im Frontend `$("#score-form").s
 
 | Feld | Typ | Default | Beschreibung |
 |---|---|---|---|
-| `plz` | 4 Ziffern | – | Pflicht |
+| `plz` | 4 Ziffern | – | PLZ-Zentrum; alternativ Adressfelder verwenden |
+| `center_lat`, `center_lon` | float | – | Koordinaten eines Treffers aus `/api/geocode`, falls `plz` leer ist |
+| `location_label` | string | – | Anzeigename des Adress-Treffers, falls `plz` leer ist |
 | `radius` | float km | 1.5 | wird auf 0.5er-Stufe in [0.5, 5] gerundet |
 | `w_lernen`, `w_essen`, `w_nachtleben`, `w_kultur`, `w_mobilitaet`, `w_alltag`, `w_hochschule` | 0/1/2 | 1 | nicht wichtig / mittel / wichtig |
 
@@ -93,7 +120,8 @@ curl -X POST http://127.0.0.1:5000/api/score \
   "radius": 1.5,
   "area_km2": 7.07,
   "total_pois": 422,
-  "location": {"plz": "8400", "name": "Winterthur", "canton": "ZH", "lat": 47.4993, "lon": 8.7264, "...": "..."},
+  "location": {"plz": "8400", "name": "Winterthur", "label": "8400 Winterthur",
+               "canton": "ZH", "lat": 47.4993, "lon": 8.7264, "...": "..."},
   "categories": [
     {"key": "lernen", "label": "Lernen", "color": "#2a78d6", "kind": "anzahl",
      "count": 12, "density": 1.7, "ref": 19.22, "subscore": 85.3,
@@ -112,7 +140,7 @@ curl -X POST http://127.0.0.1:5000/api/score \
 | Feld | Bedeutung |
 |---|---|
 | `score` | Gesamtscore 0–100 |
-| `percentile` | % aller CH-PLZ mit tieferem Score (gleiche Gewichte + Radius) |
+| `percentile` | % der CH-PLZ-Referenzzentren mit tieferem Score (gleiche Gewichte + Radius); gilt auch für Adresszentren |
 | `categories[]` | 7 Zeilen = alle Score-Attribute (Reihenfolge wie `attributes`) |
 | `categories[].kind` | `anzahl` (POI-Kategorie) oder `distanz` (Nähe Hochschule) |
 | `categories[].count` | nur `anzahl`: Anzahl POIs im Radius |
@@ -121,7 +149,7 @@ curl -X POST http://127.0.0.1:5000/api/score \
 | `categories[].ref` | `anzahl`: Referenz P99 für diesen Radius; `distanz`: $d_\mathrm{ref}$ (P90) in km |
 | `categories[].subscore` | Teilscore $s_k$ bzw. $s_H$ |
 | `categories[].contribution` | Punkte am Gesamtscore $b_k$ |
-| `nearest_hochschule` | nächste Hochschule in der ganzen CH (unabhängig vom Radius); `name` = Hochschule auf Deutsch (z. B. „Universität Bern“, „ETH Lausanne (EPFL)“), `standort` = OSM-Name des Gebäudes/Instituts/der Bibliothek, `dist` = Luftlinie in m ab PLZ-Zentrum. Beim PLZ-Import berechnet (`osm.plz.hochschule`), Basis für den Teilscore „Nähe Hochschule“ |
+| `nearest_hochschule` | nächste Hochschule in der ganzen CH (unabhängig vom Radius); `name` = Hochschule auf Deutsch (z. B. „Universität Bern“, „ETH Lausanne (EPFL)“), `standort` = OSM-Name des Gebäudes/Instituts/der Bibliothek, `dist` = Luftlinie in m ab gewähltem Zentrum. Für PLZ beim Import berechnet; für Adressen pro Anfrage ermittelt. Basis für den Teilscore „Nähe Hochschule“ |
 
 ## GET /api/pois
 

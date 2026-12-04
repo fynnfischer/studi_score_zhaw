@@ -11,7 +11,7 @@ Karte mit allen passenden OSM-Orten, Aufschlüsselung des Scores.
 | # | Feature | Umsetzung |
 |---|---|---|
 | F0 | Geführter Ablauf: PLZ → Prioritäten → Resultat (je eigene Seite, Auto-Scroll) | `#landing`, `#prefs`, `#dashboard`, jQuery `animate` |
-| F1 | PLZ- oder Ortssuche mit Vorschlägen | `GET /api/search`, HTML `<datalist>` |
+| F1 | PLZ-, Orts- oder Adresssuche mit auswählbaren Vorschlägen | `GET /api/search`, `GET /api/geocode`, benutzerdefiniertes Auswahlmenü |
 | F2 | Radius 0.5–5 km (Slider, 0.5er-Schritte) | `<input type="range">` |
 | F3 | 6 Fragen „nicht wichtig / mittel / wichtig“ | Radio-Buttons als Segmented Control |
 | F4 | StudiScore 0–100 + Rang vs. alle CH-PLZ | `POST /api/score`, [Score](score.qmd) |
