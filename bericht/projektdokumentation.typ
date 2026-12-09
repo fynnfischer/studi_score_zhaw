@@ -17,8 +17,8 @@
 )
 #set text(font: "Arial", size: 11pt, lang: "de", region: "ch")
 #set par(justify: true, leading: 0.6em, spacing: 0.73em)   // Vorlage: 8 pt nach Absatz
-#show heading.where(level: 1): it => block(above: 1.1em, below: 0.6em, text(size: 13pt, weight: "bold", it))
-#show heading.where(level: 2): it => block(above: 0.8em, below: 0.45em, text(size: 11pt, weight: "bold", it.body))
+#show heading.where(level: 1): it => block(above: 0.95em, below: 0.5em, text(size: 13pt, weight: "bold", it))
+#show heading.where(level: 2): it => block(above: 0.65em, below: 0.4em, text(size: 11pt, weight: "bold", it.body))
 #set heading(numbering: (..n) => if n.pos().len() == 1 { numbering("1.", ..n) })
 #set list(indent: 0.4em, spacing: 0.5em)
 
@@ -26,7 +26,7 @@
 #set figure(supplement: "Abbildung", gap: 0.6em, placement: auto)  // fliessend: kein Loch vor Seitenende
 #set figure.caption(separator: ": ")
 #show figure.caption: set text(size: 9.5pt, style: "italic")
-#show figure: set block(above: 1em, below: 1em)
+#show figure: set block(above: 0.8em, below: 0.8em)
 
 // ---------- Titelseite ----------
 
@@ -65,19 +65,22 @@
 
 == Projektauftrag
 Im Modul DS.PM3 entwickeln Teams eine webbasierte Client-Server-Anwendung mit Python, die
-OpenStreetMap-Daten (OSM) zu Amenities auswertet, also zu Orten wie Restaurants, Bibliotheken oder
-Apotheken. Grundlage ist ein Export aller Amenity-Punkte der Schweiz.
+OpenStreetMap-Daten (OSM) zu Amenities wie Restaurants, Bibliotheken oder Apotheken auswertet.
+Grundlage ist ein Export aller Amenity-Punkte der Schweiz.
 
 == Anforderungen
-Vorgegeben sind MongoDB als Datenbank, Flask als Webserver, der Web-Browser als Client sowie die
-JavaScript-Bibliotheken jQuery, Leaflet (Karte) und Chart.js (Diagramme). Als Minimum muss der Server
-OSM-Daten aus der Datenbank lesen und an den Client liefern, der die Orte auf einer Karte und eine
-Statistik in einem Diagramm darstellt; weitere Funktionen verbessern die Bewertung.
+Vorgegeben sind MongoDB (Datenbank), Flask (Webserver), der Web-Browser als Client sowie jQuery,
+Leaflet (Karte) und Chart.js (Diagramme). Als Minimum liest der Server OSM-Daten aus der Datenbank und
+liefert sie an den Client, der die Orte auf einer Karte und eine Statistik in einem Diagramm zeigt;
+weitere Funktionen verbessern die Bewertung. Daraus leiteten wir eigene Anforderungen ab: Die Suche
+versteht Postleitzahlen, Orte und Adressen, Umkreis und Prioritäten sind wählbar, und das Resultat
+erscheint als Kennzahl, auf einer Karte und in Diagrammen.
 
 == Ziele
-StudiScore soll für jeden Ort in der Schweiz zeigen, wie studierendenfreundlich die Umgebung ist:
-mit einem Wert von 0 bis 100, der die persönlichen Prioritäten berücksichtigt und nachvollziehbar
-aufgeschlüsselt wird.
+StudiScore soll für jeden Ort in der Schweiz mit einem Wert von 0 bis 100 zeigen, wie
+studierendenfreundlich die Umgebung gemessen an den persönlichen Prioritäten ist. Konkret soll die
+Anwendung die ganze Schweiz abdecken, den Score auch für Laien nachvollziehbar aufschlüsseln und das
+Resultat ohne spürbare Wartezeit liefern.
 
 // ---------- 2. Kontext ----------
 
@@ -108,26 +111,28 @@ Pull Requests zusammengeführt.
 #figure(
   {
     let knoten(titel, inhalt) = rect(
-      width: 100%, radius: 3pt, inset: 6pt, stroke: 0.6pt + luma(110), fill: luma(246),
+      width: 100%, radius: 3pt, inset: 4pt, stroke: 0.6pt + luma(110), fill: luma(246),
     )[#text(size: 9pt, weight: "bold", titel) \ #text(size: 8pt, inhalt)]
     let pfeil(label, zeichen: "⇄") = align(center, stack(
-      spacing: 2pt, text(size: 7.5pt, fill: luma(70), label), text(size: 14pt, zeichen),
+      spacing: 2pt, text(size: 7.5pt, fill: luma(70), label), text(size: 11pt, zeichen),
     ))
+    // senkrechte Pfeile: Zeichen und Beschriftung nebeneinander (spart Höhe)
+    let hpfeil(zeichen, label) = align(center, text(size: 7.5pt, fill: luma(70))[#text(size: 10pt, fill: black, zeichen) #label])
     set par(justify: false)
     grid(
-      columns: (1fr, 1.6cm, 1fr, 1.6cm, 1fr),
-      row-gutter: 6pt,
+      columns: (1fr, 1.4cm, 1fr, 1.4cm, 1fr),
+      row-gutter: 3pt,
       align: horizon,
-      knoten[Browser (Client)][index.html, app.js mit jQuery, Leaflet-Karte, Chart.js-Diagramme],
+      knoten[Browser (Client)][index.html, app.js \ jQuery, Leaflet, Chart.js],
       pfeil[Ajax, JSON],
       knoten[Flask-Server][server.py: API-Routen \ scoring.py: Score-Berechnung],
       pfeil[pymongo],
-      knoten[MongoDB, Datenbank osm][amenities (Geo-Index), plz, meta (Referenzwerte)],
-      [], [], pfeil(zeichen: "⇅")[Adresssuche], [], pfeil(zeichen: "↑")[einmaliger Import],
+      knoten[MongoDB][Datenbank osm: amenities \ (Geo-Index), plz, meta],
+      [], [], hpfeil[⇅][Adresssuche], [], hpfeil[↑][einmaliger Import],
       [], [],
-      knoten[geo.admin.ch][Adressen in Koordinaten umwandeln],
+      knoten[geo.admin.ch][Adresse → Koordinaten],
       [],
-      knoten[Importer][import_osm.py: OSM-Kursdatensatz \ import_plz.py: swisstopo-PLZ],
+      knoten[Importer][import_osm.py (OSM) \ import_plz.py (PLZ)],
     )
   },
   caption: [Client-Server-Architektur von StudiScore],
@@ -162,16 +167,20 @@ Bibliotheken); wir erkennen sie über Website-Domain und typische Namensmuster.
   eine Anfrage dauert rund 30 Millisekunden.
 
 #figure(
-  box(stroke: 0.5pt + black, image("img/resultat-winterthur.png", width: 10cm)),
+  box(stroke: 0.5pt + black, image("img/resultat-winterthur.png", width: 13.5cm)),
   caption: [Resultat für 8400 Winterthur mit Score, Karte und Score-Zusammensetzung],
 ) <resultat>
 
-@resultat zeigt das Ergebnis für Winterthur (Umkreis 1.5 km, mittlere Prioritäten): einen Score von
-93 Punkten, besser als 98 % aller Postleitzahlen. Die Karte zeigt die 422 gefundenen Orte farbig nach
-Kategorie und die ZHAW als nächste Hochschule, das Netzdiagramm die Teilscores der sieben Kriterien.
-Darunter folgen ein Balkendiagramm mit der Anzahl Orte pro Kategorie und eine Aufschlüsselung des Scores.
-Zur Evaluation testeten wir die Score-Logik automatisch und plausibilisierten sie an bekannten Orten:
-Zürich, Bern und Winterthur erreichen über 90 Punkte, abgelegene Orte wie Scuol rund 30.
+@resultat zeigt das Ergebnis für Winterthur (Umkreis 1.5 km, mittlere Prioritäten): 93 Punkte, besser
+als 98 % aller Postleitzahlen. Die Karte zeigt die 422 gefundenen Orte nach Kategorie und die ZHAW als
+nächste Hochschule, das Netzdiagramm die Teilscores der sieben Kriterien; in der App folgen ein
+Balkendiagramm der Orte pro Kategorie und die Aufschlüsselung des Scores.
+
+*Evaluation:* Automatisierte Tests prüfen Score-Berechnung, Hochschulerkennung, Datenimport und
+Schnittstelle. An bekannten Orten ist der Score plausibel: Zürich, Bern und Winterthur erreichen über
+90 Punkte, abgelegene Orte wie Scuol rund 30. Damit sind die Ziele erreicht: Alle 3’190 Postleitzahlen
+und jede Schweizer Adresse lassen sich bewerten, jeder Teilscore ist sichtbar, und ein Resultat liegt
+in Sekundenbruchteilen vor.
 
 // ---------- 4. Rückblick ----------
 
@@ -206,8 +215,8 @@ und hängt davon ab, wie vollständig eine Region in OSM erfasst ist.
 // ---------- 6. KI-Deklaration ----------
 
 = KI-Deklaration
-Gemäss ZHAW-Merkblatt „Verwendung von generativer KI in Arbeiten“ deklarieren wir die folgenden
-KI-Systeme. Alle KI-generierten Inhalte wurden vom Team geprüft, getestet und überarbeitet.
+Gemäss ZHAW-Merkblatt „Verwendung von generativer KI in Arbeiten“ deklarieren wir folgende KI-Systeme;
+alle KI-generierten Inhalte hat das Team geprüft, getestet und überarbeitet.
 
 #table(
   columns: (auto, 1fr),
@@ -219,8 +228,8 @@ KI-Systeme. Alle KI-generierten Inhalte wurden vom Team geprüft, getestet und �
    und Entwurf der technischen Dokumentation und dieser Projektdokumentation],
 )
 
-#v(0.3em)
-#set text(size: 9pt)
-*Quellen:* OpenStreetMap-Mitwirkende: Amenity-Export Schweiz (Kursdatensatz DS.PM3), ODbL. ·
-swisstopo: Amtliches Ortschaftenverzeichnis. · geo.admin.ch: SearchServer-API. ·
-ZHAW: Merkblatt „Verwendung von generativer KI in Arbeiten“.
+#set text(size: 8.5pt)
+#set par(justify: false)
+*Quellen:* OpenStreetMap-Mitwirkende: Amenity-Export Schweiz (Kursdatensatz DS.PM3), ODbL ·
+swisstopo: Amtliches Ortschaftenverzeichnis · geo.admin.ch: SearchServer-API ·
+ZHAW: Merkblatt „Verwendung von generativer KI in Arbeiten“

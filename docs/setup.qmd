@@ -53,6 +53,7 @@ OK: 3,190 PLZ (662 Zentrum aus OSM, 2,528 aus swisstopo)
 
 ```bash
 uv run python -m unittest discover -s tests                     # Unit-Tests (ohne MongoDB, DB gemockt)
+uv run --with coverage coverage run -m unittest discover -s tests && uv run --with coverage coverage report -m   # Abdeckung
 uv run python app/scoring.py                                   # Selbsttest -> "ok ..."
 curl http://127.0.0.1:5000/api/plz/8400
 curl -X POST http://127.0.0.1:5000/api/score -d plz=8400 -d radius=1.5

@@ -8,3 +8,10 @@ dependencies = [
     "flask>=3.0",
     "pymongo>=4.6",
 ]
+
+# Testabdeckung: uv run --with coverage coverage run -m unittest discover -s tests && uv run --with coverage coverage report -m
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+exclude_also = ['if __name__ == "__main__":']   # Selbsttests/Startcode der Skripte

@@ -40,6 +40,30 @@ class GeocodeTests(unittest.TestCase):
         }])
 
     @patch("server.urlopen")
+    def test_skips_unusable_results(self, urlopen):
+        payload = {
+            "results": [
+                {"attrs": {"label": "<b></b>", "lat": 47.36, "lon": 8.54}},             # leer nach Tag-Entfernung
+                {"attrs": {"label": "Nirgendwo", "lat": 999, "lon": 8.54}},             # ungültige Koordinate
+                {"attrs": {"label": 42, "lat": 47.36, "lon": 8.54}},                    # Label kein Text
+                {"attrs": {"label": "Rue d&#39;Italie 1 <b>1204 Genève</b>", "lat": 46.2, "lon": 6.15}},
+            ]
+        }
+        urlopen.return_value = io.BytesIO(json.dumps(payload).encode())
+
+        response = self.client.get("/api/geocode?q=Rue d'Italie")
+
+        self.assertEqual([r["label"] for r in response.json["results"]], ["Rue d'Italie 1 1204 Genève"])
+
+    @patch("server.urlopen")
+    def test_reports_unexpected_provider_response(self, urlopen):
+        urlopen.return_value = io.BytesIO(json.dumps(["kein", "dict"]).encode())
+
+        response = self.client.get("/api/geocode?q=Bahnhofstrasse")
+
+        self.assertEqual(response.status_code, 502)
+
+    @patch("server.urlopen")
     def test_rejects_short_queries_without_calling_provider(self, urlopen):
         response = self.client.get("/api/geocode?q=ab")
 
