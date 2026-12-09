@@ -6,6 +6,7 @@ title: "Architektur"
 
 ```{mermaid}
 %%| fig-cap: "Abbildung 1: Client-Server-Architektur von StudiScore"
+%%{init: {"theme": "base", "themeVariables": {"background": "#f3f6fa", "fontFamily": "Arial, Helvetica, sans-serif", "fontSize": "16px", "primaryColor": "#ffffff", "primaryTextColor": "#172033", "primaryBorderColor": "#334155", "lineColor": "#334155", "secondaryColor": "#eaf2ff", "secondaryTextColor": "#172033", "secondaryBorderColor": "#1d4ed8", "tertiaryColor": "#e8f5ee", "tertiaryTextColor": "#172033", "tertiaryBorderColor": "#25804a", "clusterBkg": "#eef2f7", "clusterBorder": "#475569", "edgeLabelBackground": "#ffffff"}}}%%
 flowchart LR
   subgraph Client[Browser]
     H[index.html + style.css]
@@ -27,6 +28,11 @@ flowchart LR
   R --> S
   R -- pymongo --> A & P & M
   J --> L & C
+  style Client fill:#eef4fc,stroke:#1d4ed8,stroke-width:2px,color:#172033
+  style Server fill:#e8f5ee,stroke:#25804a,stroke-width:2px,color:#172033
+  style DB fill:#fff4db,stroke:#a16207,stroke-width:2px,color:#172033
+  classDef importer fill:#ffffff,stroke:#a16207,stroke-width:2px,color:#172033
+  class I importer
 ```
 
 Abbildung 1: Der Browser lädt das statische Frontend aus `app/static/` und holt alle Daten per Ajax als
@@ -45,6 +51,7 @@ Score in `scoring.py`. Die Importer füllen die DB einmalig vor dem Start.
 
 ```{mermaid}
 %%| fig-cap: "Abbildung 2: Sequenz eines Score-Requests"
+%%{init: {"theme": "base", "themeVariables": {"background": "#f3f6fa", "fontFamily": "Arial, Helvetica, sans-serif", "fontSize": "16px", "primaryColor": "#ffffff", "primaryTextColor": "#172033", "primaryBorderColor": "#334155", "lineColor": "#334155", "actorBkg": "#eaf2ff", "actorBorder": "#1d4ed8", "actorTextColor": "#172033", "actorLineColor": "#64748b", "signalColor": "#334155", "signalTextColor": "#172033", "labelBoxBkgColor": "#ffffff", "labelBoxBorderColor": "#334155", "labelTextColor": "#172033", "loopTextColor": "#172033", "activationBkgColor": "#dbeafe", "activationBorderColor": "#1d4ed8", "sequenceNumberColor": "#ffffff"}}}%%
 sequenceDiagram
   participant B as Browser (app.js)
   participant F as Flask
